@@ -10,6 +10,8 @@ Options:
     --obj PATH           body mesh (default: 'mesh' field in joints.json)
     --target-faces N     retopo target; skipped if the mesh is already below it
     --retopo METHOD      QUADRIFLOW (default) or DECIMATE
+    --no-untangle        keep Quadriflow's mesh as it comes, crumples and all
+                         (workflow_retopo's untangle step; tests/verify_folds.py)
     --weights METHOD     HEAT (default) or GTR: Generate Rig's skin weights. HEAT is
                          the default here because GTR Tags tear Marv bodies at
                          shoulder and hip (tests/verify_stretch.py)
@@ -44,6 +46,7 @@ def _args():
     p.add_argument("--obj", default="")
     p.add_argument("--target-faces", type=int, default=22000)
     p.add_argument("--retopo", choices=("QUADRIFLOW", "DECIMATE"), default="QUADRIFLOW")
+    p.add_argument("--no-untangle", action="store_true")
     p.add_argument("--weights", choices=("HEAT", "GTR"), default="HEAT")
     p.add_argument("--report", default="")
     p.add_argument("--fixture", default="")
@@ -137,9 +140,12 @@ def _run(args, report):
         else:
             report["notes"].append(
                 f"addon preferences absent; retopo uses the preset default target")
-        if not step("workflow_retopo", lambda: bpy.ops.pipe_sculpt.workflow_retopo(method=args.retopo)):
+        if not step("workflow_retopo", lambda: bpy.ops.pipe_sculpt.workflow_retopo(
+                method=args.retopo, untangle=not args.no_untangle)):
             return 1
         mesh = bpy.context.active_object
+        if "pipe_sculpt_untangle" in mesh:
+            report["untangle"] = mesh["pipe_sculpt_untangle"]
         if len(mesh.data.polygons) > args.target_faces * 1.5:
             report["notes"].append(
                 f"retopo left {len(mesh.data.polygons)} faces for a target of {args.target_faces}")
