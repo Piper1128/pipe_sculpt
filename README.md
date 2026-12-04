@@ -232,6 +232,7 @@ python tools/marv_to_unity.py joints.json out.fbx --weights GTR    # tag weights
 python tests/verify_stretch.py out.fbx --max 100                   # exit 1 if a pose tears >100 tris
 python tests/verify_folds.py out.fbx                               # crumpled skin at rest and when bent
 python tools/marv_to_unity.py joints.json out.fbx --no-untangle    # Quadriflow's mesh as it comes
+python tools/marv_to_unity.py joints.json out.fbx --obj body.obj --hand hand-L.obj --hand hand-R.obj --hand-cut 821.02  # hands meshed apart, welded at the wrist
 ```
 
 Crumpled seams (2026-12-03, bpy 5.1.2, Marv's eksempel-trunk bodies, Quadriflow 22k,
@@ -248,6 +249,17 @@ triangles and weights). The source OBJ has no crossing triangles; Quadriflow mad
 them, and a higher target made it worse (male 63 / 188 crossing pairs at 33k / 44k
 faces). Untangle moves 925 of 16 738 corners on the male in its first round and
 stops after 13 rounds; the female keeps its best round (3 crumpled corners) after 20.
+
+Hands meshed apart (2026-12-04, Marv lab H068, bpy 5.1.2): Marv's `joints ... fingers`
+gives Unity's 30 finger bones, which the import maps onto `thumb_01.L` ... `pinky_03.R`.
+Each hand OBJ (Marv: `exterior ... fingers` intersected with a box, 2 mm cells, closed by a
+flat cap at the cut) gets its own Quadriflow retopo (`--hand-faces`, 6000), loses the cap,
+and replaces the body's hand cut away `--hand-band` (8 mm) above the plane; the two rings are
+bridged (`tools/marv_hands.py`). Quadriflow refuses the open hand mesh, hence the cap.
+Measured on Marv's male: one mesh, 0 boundary edges, 49 deform bones, validator passes,
+finger edges 3.2 mm median, 53 138 tris. Open: Heat lets 1062 vertices carry over 0.1
+from a neighbouring finger (worst 0.479), and `verify_folds` finds 2 folded edges and
+3 corners inside at rest.
 
 Marv's example files (`joints-male.json`, `joints-female.json`, marv 703fd3f; up +Y,
 forward +Z, right +X, no Toes) pass with `--box-mesh 40`: 19 deform bones, the
