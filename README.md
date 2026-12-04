@@ -233,6 +233,7 @@ python tests/verify_stretch.py out.fbx --max 100                   # exit 1 if a
 python tests/verify_folds.py out.fbx                               # crumpled skin at rest and when bent
 python tools/marv_to_unity.py joints.json out.fbx --no-untangle    # Quadriflow's mesh as it comes
 python tools/marv_to_unity.py joints.json out.fbx --obj body.obj --hand hand-L.obj --hand hand-R.obj --hand-cut 821.02  # hands meshed apart, welded at the wrist
+# ... --hand-groups groups-L.obj --hand-groups groups-R.obj   # hand weights from Marv's bone groups
 ```
 
 Crumpled seams (2026-12-03, bpy 5.1.2, Marv's eksempel-trunk bodies, Quadriflow 22k,
@@ -260,6 +261,11 @@ Measured on Marv's male: one mesh, 0 boundary edges, 49 deform bones, validator 
 finger edges 3.2 mm median, 53 138 tris. Open: Heat lets 1062 vertices carry over 0.1
 from a neighbouring finger (worst 0.479), and `verify_folds` finds 2 folded edges and
 3 corners inside at rest.
+`--hand-groups OBJ` (one per hand; Marv lab H069) gives the hands' vertices the bone of
+the nearest vertex in Marv's `exterior ... fingers` meshed with its bone groups, instead of
+Heat; the body keeps Heat. A finger-tagged vertex never takes another finger's weight;
+three smoothing passes inside the hand. Measured on the male: leak 1062 -> 0, and curling
+one finger 70/80/55 degrees moves the other fingers at most 0.001 mm (Heat: 14.8 mm).
 
 Marv's example files (`joints-male.json`, `joints-female.json`, marv 703fd3f; up +Y,
 forward +Z, right +X, no Toes) pass with `--box-mesh 40`: 19 deform bones, the
