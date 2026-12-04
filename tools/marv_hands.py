@@ -28,6 +28,93 @@ from __future__ import annotations
 import collections
 
 
+HAND_ATTR = "marv_hand"  # 1 = .L, 2 = .R, 0 = the body
+FINGERS = ("thumb", "index", "middle", "ring", "pinky")
+
+
+def finger_of(bone):
+    """'ring_02.L' -> 'ring.L'; None for a bone that is not a finger's."""
+    head = bone.split("_", 1)[0]
+    if head in FINGERS and "_" in bone and bone[-2:] in (".L", ".R"):
+        return head + bone[-2:]
+    return None
+
+
+def vertex_tags(obj_text):
+    """Per-vertex bone of a Marv OBJ with groups (`g` per bone): (verts, tags).
+
+    Marv assigns each triangle to a bone; a vertex takes the group that holds the
+    most of its triangles (the first such group on a tie). Unused vertices: None."""
+    verts, count, cur = [], [], None
+    for line in obj_text.splitlines():
+        if line.startswith("v "):
+            verts.append(tuple(float(x) for x in line.split()[1:4]))
+            count.append({})
+        elif line.startswith("g "):
+            cur = line.split(None, 1)[1].strip()
+        elif line.startswith("f ") and cur is not None:
+            for t in line.split()[1:]:
+                c = count[int(t.split("/")[0]) - 1]
+                c[cur] = c.get(cur, 0) + 1
+    return verts, [_most(c) for c in count]
+
+
+def _most(c):
+    """The key with the largest count; the first inserted on a tie; None if empty."""
+    best = None
+    for g, n in c.items():
+        if best is None or n > c[best]:
+            best = g
+    return best
+
+
+def _normalise(w, keep=4):
+    w = {b: x for b, x in w.items() if x > 1e-3}
+    w = dict(sorted(w.items(), key=lambda kv: -kv[1])[:keep])
+    total = sum(w.values())
+    return {b: x / total for b, x in w.items()} if total > 0 else {}
+
+
+def hand_weights(weights, region, tags, neighbours, passes=3, factor=0.5):
+    """New weights for the hand's vertices from their Marv bone tags.
+
+    weights: per vertex {bone: w} (Heat's, all vertices); region: the hand's vertex
+    indices; tags: {vertex: our bone name} for the region; neighbours: per vertex the
+    adjacent vertex indices. A finger-tagged vertex starts at 1.0 on its bone and never
+    takes weight of another finger's bones; any other tag keeps Heat's weights without
+    finger bones (its own bone at 1.0 if nothing is left). Then `passes` rounds of
+    smoothing inside the region (neighbours outside it count with their fixed weights),
+    at most 4 bones per vertex. Returns {vertex: {bone: w}} for the region only."""
+    out = {}
+    for v in region:
+        t = tags[v]
+        if finger_of(t):
+            out[v] = {t: 1.0}
+        else:
+            w = _normalise({b: x for b, x in weights[v].items() if not finger_of(b)})
+            out[v] = w or {t: 1.0}
+    for _ in range(passes):
+        new = {}
+        for v in region:
+            own = finger_of(tags[v])
+            acc, n = {}, 0
+            for u in neighbours[v]:
+                wu = out.get(u, weights[u])
+                n += 1
+                for b, x in wu.items():
+                    f = finger_of(b)
+                    if own and f and f != own:
+                        continue
+                    acc[b] = acc.get(b, 0.0) + x
+            mixed = {b: (1.0 - factor) * x for b, x in out[v].items()}
+            if n:
+                for b, x in acc.items():
+                    mixed[b] = mixed.get(b, 0.0) + factor * x / n
+            new[v] = _normalise(mixed)
+        out = new
+    return out
+
+
 def _components(faces):
     """Connected components of a face list (vertex-shared), as lists of face indices."""
     parent = {}
@@ -112,6 +199,11 @@ def join_hands(context, body, hands, cut_z, band, hand_faces, report):
         _bisect_delete(bm, bmesh, cut_z - 0.002, keep_above=False)
         bm.to_mesh(ob.data)
         bm.free()
+        # Mark the hand's own vertices: the join keeps the attribute (0 on the body),
+        # and weight_hands reads it after Generate Rig, which clears vertex groups.
+        mark = ob.data.attributes.new(name=HAND_ATTR, type='INT', domain='POINT')
+        for i in range(len(ob.data.vertices)):
+            mark.data[i].value = 1 if side == "L" else 2
         hand_box = [min(v.co[k] for v in ob.data.vertices) for k in range(3)], \
                    [max(v.co[k] for v in ob.data.vertices) for k in range(3)]
 
@@ -194,3 +286,63 @@ def join_hands(context, body, hands, cut_z, band, hand_faces, report):
     bm.to_mesh(body.data)
     report["hands_boundary_edges_after"] = sum(1 for e in bm.edges if e.is_boundary)
     bm.free()
+
+
+def weight_hands(mesh, group_texts, doc, core, report, passes=3, factor=0.5):
+    """Replace Heat's weights on the hand's own vertices with Marv's bone tags.
+
+    group_texts: Marv OBJs with bone groups (`exterior ... fingers` meshed around each
+    hand). Each vertex marked by join_hands takes the tag of the nearest vertex in
+    them; hand_weights does the rest. Vertices of the body are not touched."""
+    import mathutils
+
+    parsed = core.parse_joints(doc)
+    m, s = parsed["matrix"], parsed["scale"]
+    pts, names = [], []
+    for text in group_texts:
+        verts, tags = vertex_tags(text)
+        for p, t in zip(verts, tags):
+            ours = core.UNITY_TO_PIPESCULPT.get(t) if t else None
+            if ours:
+                pts.append(core._transform(m, s, p))
+                names.append(ours)
+    if not pts:
+        raise RuntimeError("no tagged vertex in the hand group OBJs")
+    kd = mathutils.kdtree.KDTree(len(pts))
+    for i, p in enumerate(pts):
+        kd.insert(p, i)
+    kd.balance()
+
+    me = mesh.data
+    mark = me.attributes.get(HAND_ATTR)
+    if mark is None:
+        raise RuntimeError(f"the mesh has no '{HAND_ATTR}' attribute (join_hands marks it)")
+    region = [i for i in range(len(me.vertices)) if mark.data[i].value]
+    gname = {g.index: g.name for g in mesh.vertex_groups}
+    weights = [{gname[g.group]: g.weight for g in v.groups if g.weight > 0.0} for v in me.vertices]
+    tags, dist = {}, []
+    for i in region:
+        _, j, d = kd.find(me.vertices[i].co)
+        tags[i] = names[j]
+        dist.append(d / s)  # the joints' unit (mm)
+    nb = [[] for _ in me.vertices]
+    for e in me.edges:
+        a, b = e.vertices
+        nb[a].append(b)
+        nb[b].append(a)
+    new = hand_weights(weights, region, tags, nb, passes, factor)
+    for i, w in new.items():
+        for g in mesh.vertex_groups:
+            g.remove([i])
+        for bone, x in w.items():
+            if bone not in mesh.vertex_groups:
+                raise RuntimeError(f"no vertex group for {bone}")
+            mesh.vertex_groups[bone].add([i], x, 'REPLACE')
+    dist.sort()
+    report["hand_weights"] = {
+        "region_vertices": len(region),
+        "finger_tagged": sum(1 for i in region if finger_of(tags[i])),
+        "tag_distance_mm_median": round(dist[len(dist) // 2], 3),
+        "tag_distance_mm_max": round(dist[-1], 3),
+        "passes": passes, "factor": factor,
+    }

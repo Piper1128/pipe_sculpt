@@ -58,6 +58,9 @@ def _args():
     p.add_argument("--hand-cut", type=float, default=0.0)
     p.add_argument("--hand-band", type=float, default=8.0)
     p.add_argument("--hand-faces", type=int, default=6000)
+    # The hands' weights from Marv's bone groups (exterior ... fingers meshed with its
+    # groups around each hand) instead of Heat; the body keeps Heat (Marv lab H069).
+    p.add_argument("--hand-groups", action="append", default=[])
     return p.parse_args(argv)
 
 
@@ -189,6 +192,22 @@ def _run(args, report):
     report["weights_method"] = args.weights
     if not step("generate_rig", lambda: bpy.ops.pipe_sculpt.generate_rig(weights=args.weights)):
         return 1
+    if args.hand_groups:
+        import json as _json
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import marv_hands
+        core = sys.modules[f"{_ADDON_NAME}.marv_import_core"]
+        with open(args.joints, encoding="utf-8") as fh:
+            doc = _json.load(fh)
+        texts = []
+        for path in args.hand_groups:
+            with open(path, encoding="utf-8") as fh:
+                texts.append(fh.read())
+        try:
+            marv_hands.weight_hands(mesh, texts, doc, core, report)
+        except Exception as e:  # noqa: BLE001 -- the report carries it
+            report["notes"].append(f"weight_hands: {e!r}")
+            return 1
     arm = mesh.modifiers["GTR Armature"].object
     report["armature"] = {
         "bones": len(arm.data.bones),

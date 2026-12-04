@@ -71,3 +71,60 @@ def test_read_hand_side_follows_x():
     doc = fx.joints_doc()
     assert mh.read_hand(_obj([(-300.0, 1)]), doc, mic)[2] == "R"
     assert mh.read_hand(_obj([(290.0, 1)]), doc, mic)[2] == "L"
+
+
+def test_finger_of():
+    assert mh.finger_of("ring_02.L") == "ring.L"
+    assert mh.finger_of("pinky_01.R") == "pinky.R"
+    assert mh.finger_of("hand.L") is None
+    assert mh.finger_of("index") is None
+
+
+def test_vertex_tags_takes_the_group_with_most_triangles():
+    text = "\n".join(["v 0 0 0", "v 1 0 0", "v 0 1 0", "v 1 1 0", "v 5 5 5",
+                      "g LeftHand", "f 1 2 3",
+                      "g LeftIndexProximal", "f 2 4 3", "f 2 4 1"]) + "\n"
+    verts, tags = mh.vertex_tags(text)
+    assert len(verts) == 5
+    # v1: Hand 1, Index 1 -> tie, first seen (Hand); v2: Index 2 > Hand 1.
+    assert tags == ["LeftHand", "LeftIndexProximal", "LeftHand", "LeftIndexProximal", None]
+
+
+def _strip():
+    """A strip: body 0 - palm 1 - palm 2 - ring 3 - ring 4, palm 2 - pinky 5 - pinky 6,
+    and palm 1 - ring 3 directly, so ring and pinky both reach the palm."""
+    nb = {0: [1], 1: [0, 2, 3], 2: [1, 3, 5], 3: [1, 2, 4], 4: [3], 5: [2, 6], 6: [5]}
+    heat = {0: {"forearm.L": 1.0},
+            1: {"hand.L": 0.6, "ring_01.L": 0.3, "pinky_01.L": 0.1},
+            2: {"hand.L": 0.5, "pinky_01.L": 0.5},
+            3: {"ring_01.L": 0.6, "pinky_01.L": 0.4},
+            4: {"ring_02.L": 0.7, "pinky_02.L": 0.3},
+            5: {"pinky_01.L": 0.7, "ring_01.L": 0.3},
+            6: {"pinky_02.L": 1.0}}
+    tags = {1: "hand.L", 2: "hand.L", 3: "ring_01.L", 4: "ring_02.L", 5: "pinky_01.L",
+            6: "pinky_02.L"}
+    weights = [heat[i] for i in range(7)]
+    return weights, [1, 2, 3, 4, 5, 6], tags, [nb[i] for i in range(7)]
+
+
+def test_hand_weights_keep_each_finger_to_itself():
+    weights, region, tags, nb = _strip()
+    out = mh.hand_weights(weights, region, tags, nb, passes=3, factor=0.5)
+    assert set(out) == set(region)  # the body (0) is not returned, so not touched
+    for v in region:
+        own = mh.finger_of(tags[v])
+        assert abs(sum(out[v].values()) - 1.0) < 1e-9
+        assert len(out[v]) <= 4
+        if own:
+            assert all(mh.finger_of(b) in (None, own) for b in out[v]), (v, out[v])
+    # A palm vertex starts from Heat without finger bones and then takes some back.
+    assert max(out[1], key=out[1].get) == "hand.L"
+    # The finger keeps its own bones on top.
+    assert mh.finger_of(max(out[4], key=out[4].get)) == "ring.L"  # its own finger on top
+
+
+def test_hand_weights_without_passes_are_the_tags():
+    weights, region, tags, nb = _strip()
+    out = mh.hand_weights(weights, region, tags, nb, passes=0)
+    assert out[3] == {"ring_01.L": 1.0}
+    assert out[1] == {"hand.L": 1.0}  # Heat's hand weight without the finger bones
