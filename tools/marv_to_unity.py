@@ -52,6 +52,15 @@ def _args():
     p.add_argument("--fixture", default="")
     p.add_argument("--fixture-drop", action="append", default=[])
     p.add_argument("--box-mesh", type=float, default=0.0)
+    # Hands meshed apart by Marv (exterior ... fingers, a cube around each hand),
+    # joined at the plane y = --hand-cut mm in Marv's frame (tools/marv_hands.py).
+    p.add_argument("--hand", action="append", default=[])
+    p.add_argument("--hand-cut", type=float, default=0.0)
+    p.add_argument("--hand-band", type=float, default=8.0)
+    p.add_argument("--hand-faces", type=int, default=6000)
+    # The hands' weights from Marv's bone groups (exterior ... fingers meshed with its
+    # groups around each hand) instead of Heat; the body keeps Heat (Marv lab H069).
+    p.add_argument("--hand-groups", action="append", default=[])
     return p.parse_args(argv)
 
 
@@ -150,6 +159,31 @@ def _run(args, report):
             report["notes"].append(
                 f"retopo left {len(mesh.data.polygons)} faces for a target of {args.target_faces}")
             return 1
+    if args.hand:
+        import json as _json
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import marv_hands
+        core = sys.modules[f"{_ADDON_NAME}.marv_import_core"]
+        with open(args.joints, encoding="utf-8") as fh:
+            doc = _json.load(fh)
+        parsed = core.parse_joints(doc)
+        hands, info = [], []
+        for path in args.hand:
+            with open(path, encoding="utf-8") as fh:
+                verts, faces, side, meta = marv_hands.read_hand(fh.read(), doc, core)
+            hands.append((verts, faces, side))
+            info.append(dict(meta, path=path, side=side))
+        report["hand_sources"] = info
+        # The plane y = hand_cut (Marv, mm) is z = scale * hand_cut in Blender:
+        # Marv's up is +y, and the joints' matrix sends up to +z.
+        up = core._transform(parsed["matrix"], parsed["scale"], (0.0, args.hand_cut, 0.0))
+        try:
+            marv_hands.join_hands(bpy.context, mesh, hands, up[2],
+                                  args.hand_band * parsed["scale"], args.hand_faces, report)
+        except Exception as e:  # noqa: BLE001 -- the report carries it
+            report["notes"].append(f"join_hands: {e!r}")
+            return 1
+        bpy.context.view_layer.objects.active = mesh
     report["mesh"] = {"verts": len(mesh.data.vertices), "faces": len(mesh.data.polygons)}
 
     bpy.context.view_layer.objects.active = mesh
@@ -158,6 +192,22 @@ def _run(args, report):
     report["weights_method"] = args.weights
     if not step("generate_rig", lambda: bpy.ops.pipe_sculpt.generate_rig(weights=args.weights)):
         return 1
+    if args.hand_groups:
+        import json as _json
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import marv_hands
+        core = sys.modules[f"{_ADDON_NAME}.marv_import_core"]
+        with open(args.joints, encoding="utf-8") as fh:
+            doc = _json.load(fh)
+        texts = []
+        for path in args.hand_groups:
+            with open(path, encoding="utf-8") as fh:
+                texts.append(fh.read())
+        try:
+            marv_hands.weight_hands(mesh, texts, doc, core, report)
+        except Exception as e:  # noqa: BLE001 -- the report carries it
+            report["notes"].append(f"weight_hands: {e!r}")
+            return 1
     arm = mesh.modifiers["GTR Armature"].object
     report["armature"] = {
         "bones": len(arm.data.bones),

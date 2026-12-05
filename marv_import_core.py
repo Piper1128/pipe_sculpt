@@ -56,6 +56,16 @@ UNIT_SCALE = {"mm": 0.001, "m": 1.0}
 # inverse of validator_core.PIPESCULPT_TO_UNITY; toes are optional in Unity.
 UNITY_TO_PIPESCULPT = {u: p for p, u in validator_core.PIPESCULPT_TO_UNITY.items()}
 UNITY_TO_PIPESCULPT.update({"LeftToes": "toes.L", "RightToes": "toes.R"})
+# Unity's optional finger bones (Marv's `fingers`, lab H068 there): per hand
+# Thumb/Index/Middle/Ring/Little x Proximal/Intermediate/Distal, onto the
+# starter rig's names (rigging._finger_bone_name): thumb_01.L ... pinky_03.R.
+_UNITY_FINGERS = {"Thumb": "thumb", "Index": "index", "Middle": "middle",
+                  "Ring": "ring", "Little": "pinky"}
+_UNITY_PHALANGES = ("Proximal", "Intermediate", "Distal")
+for _side, _suffix in (("Left", "L"), ("Right", "R")):
+    for _unity, _ours in _UNITY_FINGERS.items():
+        for _i, _phalanx in enumerate(_UNITY_PHALANGES, start=1):
+            UNITY_TO_PIPESCULPT[f"{_side}{_unity}{_phalanx}"] = f"{_ours}_{_i:02d}.{_suffix}"
 
 # Blender target frame: +Z up, character faces -Y (see validator_core.rule_facing_axis),
 # character's right at -X (PipeSculpt's .L bones sit at +X).
