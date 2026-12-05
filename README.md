@@ -133,7 +133,10 @@ can rig at any point.
 
 - **Auto** — Quadriflow (organic) or Decimate Collapse (props), preset target
   face count, with GTR bone-tag transfer to the new low-poly and cleanup on
-  failure.
+  failure. After Quadriflow, **Untangle** (on by default, `untangle_core.py`)
+  relaxes the corners where the new mesh crumples (crossing triangles, triangles
+  folded past 120°, corners that land inside the body when pushed 0.05 cm out)
+  and projects them back onto the source; the rest of the mesh is not moved.
 - **Manual helper** — spawns a retopo mesh with Mirror + Shrinkwrap, locks the
   high-poly, enables the Retopology overlay, sets Face-Project snap (the
   "snap chaos" fix), and on Finish applies + transfers tags + restores state.
@@ -227,7 +230,24 @@ python tools/marv_to_unity.py x out.fbx --fixture /tmp/fx --fixture-drop LeftUpp
 python tools/marv_to_unity.py joints.json out.fbx --box-mesh 40   # joints only: one box per bone
 python tools/marv_to_unity.py joints.json out.fbx --weights GTR    # tag weights instead of Heat (default)
 python tests/verify_stretch.py out.fbx --max 100                   # exit 1 if a pose tears >100 tris
+python tests/verify_folds.py out.fbx                               # crumpled skin at rest and when bent
+python tools/marv_to_unity.py joints.json out.fbx --no-untangle    # Quadriflow's mesh as it comes
 ```
+
+Crumpled seams (2026-12-03, bpy 5.1.2, Marv's eksempel-trunk bodies, Quadriflow 22k,
+Heat; `tests/verify_folds.py`: crossing triangle pairs / edges folded past 120° /
+corners inside the body when pushed 0.05 cm out):
+
+| body | `--no-untangle` | default (Untangle) |
+|---|---|---|
+| male | 25 / 23 / 19 (right armpit, trunk/leg seam, right hip) | 0 / 0 / 0 |
+| female | 60 / 64 / 38 (feet, trunk/leg seam) | 0 / 1 / 2 (crotch) |
+
+`--no-untangle` gives the November `marv-*-trunk-heat.fbx` bit for bit (corners,
+triangles and weights). The source OBJ has no crossing triangles; Quadriflow made
+them, and a higher target made it worse (male 63 / 188 crossing pairs at 33k / 44k
+faces). Untangle moves 925 of 16 738 corners on the male in its first round and
+stops after 13 rounds; the female keeps its best round (3 crumpled corners) after 20.
 
 Marv's example files (`joints-male.json`, `joints-female.json`, marv 703fd3f; up +Y,
 forward +Z, right +X, no Toes) pass with `--box-mesh 40`: 19 deform bones, the
@@ -318,7 +338,7 @@ conventions:
   tables, UV/texel math, hair surface sampling, animation mirror/loop/breakdown
   math, ghost-frame selection, clip naming). Runs headlessly.
 - **`*_ops.py`** — thin Blender operator/panel shells over the core.
-- **`tests/`** — **353 `pytest` tests** that run without Blender
+- **`tests/`** — **360 `pytest` tests** that run without Blender
   (`python -m pytest tests/`); `conftest.py` loads the core modules directly so
   discovery never imports `bpy`.
 - **`tests/api_audit.py`** + **`tests/verify_rig_axes.py`** — Blender-headless
@@ -333,6 +353,7 @@ python -m pytest tests/                                   # pure-logic tests
 python tests/verify_marv_roundtrip.py                     # Marv import vs native GTR (pip bpy)
 python tests/verify_stretch.py character.fbx              # skin stretch at shoulder/hip (pip bpy)
 python tests/verify_webbing.py character.fbx              # torso dragged by raised arms (pip bpy)
+python tests/verify_folds.py character.fbx                # crumpled skin, rest and bent (pip bpy)
 ```
 
 The headless harnesses also run with the `bpy` module from PyPI
@@ -345,6 +366,7 @@ The headless harnesses also run with the `bpy` module from PyPI
 | File | Role |
 |------|------|
 | `starters.py` · `workflow_ops.py` | sculpt starters + Start Sculpt / Add Detail / Retopo |
+| `untangle_core.py` | relax + reproject where Quadriflow's mesh crumples |
 | `manual_retopo_ops.py` | manual retopology helper |
 | `uv_ops.py` · `paint_ops.py` · `palette_ops.py` | UV, texture paint, colour palette |
 | `hair_core.py` · `hair_ops.py` | hair/fur presets, spawn, cards |
@@ -398,6 +420,10 @@ bug). See [`ONION_SKIN_TEST.md`](ONION_SKIN_TEST.md).
   parts by object name, and the primitives keep Blender's default names.
 - On the Humanoid starter voxel-remeshed at 2 cm, no vertex carries the
   `neck`, `clavicle.L` or `clavicle.R` tag: those bones deform nothing.
+- `tests/verify_folds.py` with the default poses is red on every Marv body because of
+  the elbow bent 100° (male 41 corners, female 31): the skin of the forearm meets the
+  upper arm's. That is contact, not a rig fault; pass `--max-bend forearm.L:x:-100=N`
+  to bound it.
 - Quadriflow refuses meshes with any edge under 1e-4 on every axis (Blender's
   `mesh_is_manifold_consistent`). It used to do so with only a warning, and Retopo
   then reported success on the unchanged mesh. Retopo now fails with the reason.
