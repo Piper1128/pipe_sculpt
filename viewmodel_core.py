@@ -22,9 +22,18 @@ BODY = "Body"
 
 # GTR's deform bone names (rigging.DEFORM_BONE_NAMES) per part. The clavicle
 # stays with the body: it is the shoulder, which the own camera sees anyway.
+# The fingers (rigging._finger_bone_name: thumb_01.L ... pinky_03.R, the names
+# Marv's thirty finger bones are imported under) are part of the arms: a hand
+# whose fingers stayed on the body layer would lose them in the viewmodel.
+FINGER_BONES = frozenset(
+    "%s_%02d.%s" % (f, i, s)
+    for f in ("thumb", "index", "middle", "ring", "pinky")
+    for i in (1, 2, 3)
+    for s in ("L", "R")
+)
 ARM_BONES = frozenset({
     "upper_arm.L", "upper_arm.R", "forearm.L", "forearm.R", "hand.L", "hand.R",
-})
+}) | FINGER_BONES
 HEAD_BONES = frozenset({"head"})
 
 

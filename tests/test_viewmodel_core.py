@@ -34,3 +34,18 @@ def test_split_faces_keeps_every_face_once():
     assert s[vc.HEAD] == [0]
     assert s[vc.ARMS] == [1]
     assert s[vc.BODY] == [2, 3]
+
+
+def test_finger_bones_go_to_arms():
+    # Marv's bodies with fingers (Marv H069, marv_to_unity --hand-groups) carry the
+    # rig's thirty finger bones; a finger left on the body layer is hidden in the
+    # viewmodel preset and drawn behind the weapon in the others.
+    for f in ("thumb", "index", "middle", "ring", "pinky"):
+        for i in (1, 2, 3):
+            for s in ("L", "R"):
+                assert vc.part_of_bone("%s_%02d.%s" % (f, i, s)) == vc.ARMS
+    # A face of fingertip vertices weighted to a finger alone is an arms face.
+    assert vc.face_part([{"index_03.L": 1.0}] * 3) == vc.ARMS
+    # Names that only look like fingers stay where they were.
+    assert vc.part_of_bone("thumb.L") == vc.BODY
+    assert vc.part_of_bone("index_04.L") == vc.BODY
