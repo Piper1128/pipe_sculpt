@@ -21,6 +21,9 @@ Options:
     --box-mesh MM        no OBJ yet: write one axis-aligned box per joint (head..tail,
                          grown by MM in the file's unit) and use it. Tests the joints
                          and the chain, not a body.
+    --face FACE.json --face-obj HEAD.obj [--face-band MM]
+                         sew the quad head (tools/face_head.py's OBJ from FACE.json)
+                         onto the body at Marv's neck junction (tools/marv_face.py)
     --split-viewmodel    export three skinned meshes, <name>_Arms, <name>_Head and
                          <name>_Body, each face going where its heaviest bone puts it
                          (viewmodel_core.py), so IronCore's player builder layers the
@@ -66,6 +69,12 @@ def _args():
     # groups around each hand) instead of Heat; the body keeps Heat (Marv lab H069).
     p.add_argument("--hand-groups", action="append", default=[])
     p.add_argument("--split-viewmodel", action="store_true")
+    # The quad head (tools/face_head.py OBJ) sewn on at Marv's neck junction, from the
+    # marv.face/1 file it was built from (tools/marv_face.py; Marv lab H072, H073).
+    p.add_argument("--face", default="")
+    p.add_argument("--face-obj", default="")
+    p.add_argument("--face-band", type=float, default=8.0)
+    p.add_argument("--face-at-junction", action="store_true")  # H073's control only
     return p.parse_args(argv)
 
 
@@ -187,6 +196,30 @@ def _run(args, report):
                                   args.hand_band * parsed["scale"], args.hand_faces, report)
         except Exception as e:  # noqa: BLE001 -- the report carries it
             report["notes"].append(f"join_hands: {e!r}")
+            return 1
+        bpy.context.view_layer.objects.active = mesh
+    if args.face:
+        import json as _json
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import marv_face
+        core = sys.modules[f"{_ADDON_NAME}.marv_import_core"]
+        with open(args.joints, encoding="utf-8") as fh:
+            doc = _json.load(fh)
+        with open(args.face, encoding="utf-8") as fh:
+            face_doc = _json.load(fh)
+        if "neck" not in face_doc:
+            report["notes"].append("--face: the marv.face/1 file has no neck (Marv H072)")
+            return 2
+        sys.path.insert(0, _ADDON_ROOT)
+        import face_core
+        with open(args.face_obj, encoding="utf-8") as fh:
+            verts, faces = marv_face.read_head(fh.read(), doc, core)
+        try:
+            marv_face.join_face(bpy.context, mesh, verts, faces, face_doc["neck"],
+                                face_core.neck_end_y(face_doc), doc, core, args.face_band, report,
+                                at_junction=args.face_at_junction)
+        except Exception as e:  # noqa: BLE001 -- the report carries it
+            report["notes"].append(f"join_face: {e!r}")
             return 1
         bpy.context.view_layer.objects.active = mesh
     report["mesh"] = {"verts": len(mesh.data.vertices), "faces": len(mesh.data.polygons)}

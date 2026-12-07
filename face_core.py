@@ -839,6 +839,64 @@ def junction_targets(m, neck):
     return {v: junction_point(neck, math.atan2(m.verts[v][0], m.verts[v][2])) for v in loop}
 
 
+NECK_RING_MM = 8.0       # assumed: the neck extension's ring spacing, about the head's edges
+NECK_CLEAR_MM = 5.0      # assumed: how far under the head ellipsoid's bulge the neck ends
+
+
+def neck_end_y(face):
+    """The height under which Marv's exterior is its neck frustum alone: the head
+    ellipsoid's horizontal section (at depth d under its centre, semi-axes scaled by
+    sqrt(1 - (d / b)^2)) no longer reaches past the frustum's radius in any direction.
+    Less NECK_CLEAR_MM. The body's own surface there is the frustum, which the head's
+    neck runs down (H073)."""
+    c = face["head_ellipsoid"]["centre"]
+    a, b, cz = face["head_ellipsoid"]["semi_axes"]
+    neck = face["neck"]
+    wide = max(a, cz)
+    lo, hi = 0.0, b
+    for _ in range(100):
+        d = (lo + hi) / 2
+        if wide * math.sqrt(max(0.0, 1 - (d / b) ** 2)) > neck_radius(neck, c[1] - d):
+            lo = d
+        else:
+            hi = d
+    return c[1] - hi - NECK_CLEAR_MM
+
+
+def extend_neck(m, face):
+    """Run the head's opening down Marv's neck frustum to a level ring at neck_end_y:
+    rings of quads at the opening's own angles, every vertex on the frustum, the rings
+    about NECK_RING_MM apart at the back (the longest side). Returns the new bottom loop."""
+    neck = face["neck"]
+    y_end = neck_end_y(face)
+    loop = _loop_now(m, m.tags["neck_opening"])
+    angles = [math.atan2(m.verts[v][0], m.verts[v][2]) for v in loop]
+    tops = [m.verts[v][1] for v in loop]
+    span = max(tops) - y_end
+    if span <= 0:
+        raise ValueError("the head's opening reaches under the neck's end")
+    k = max(1, int(math.ceil(span / NECK_RING_MM)))
+    prev = list(loop)
+    rings = []
+    for i in range(1, k + 1):
+        t = i / k
+        ring = []
+        for th, y0 in zip(angles, tops):
+            y = y0 + (y_end - y0) * t
+            r = neck_radius(neck, y)
+            ring.append(m.add_vert([r * math.sin(th), y, r * math.cos(th)]))
+        n = len(loop)
+        for j in range(n):
+            a, b = prev[j], prev[(j + 1) % n]
+            c, d = ring[(j + 1) % n], ring[j]
+            m.faces.append([a, b, c, d])  # the deleted bottom's winding: a -> b as the loop
+        rings.append(ring)
+        prev = ring
+    m.tags["neck_end"] = prev
+    m.tags["neck_rings"] = k
+    return prev
+
+
 def fit_landmarks(m, targets, iterations=FIT_ITERATIONS, anchors=True, neck=None):
     """Thin-plate fit of the 'lm:'/'lme:' landmarks and the anchors (and, given Marv's neck,
     the neck opening onto the junction ring, without the skull's lower anchors). A landmark
@@ -876,14 +934,16 @@ def submandibular_arc(m, lm, throat):
     return plane_section_length(m, tl, tr, throat, lambda p: p[2] > zt)
 
 
-def build_head(face, *, fit=True, anchors=True, widen=True, swap_targets=None, neck=True):
+def build_head(face, *, fit=True, anchors=True, widen=True, swap_targets=None, neck=True,
+               neck_down=True):
     """The head: cage, one Catmull-Clark pass, the landmark fit, the cranium squared to
     head circumference (46).
 
     The keyword switches turn steps off for the controls: fit (the spline and the ears),
     anchors (the skull held on Marv's ellipsoid through the spline), widen (the squaring
     to (46)); swap_targets=(a, b) swaps two targets (crossing landmarks must fold faces);
-    neck (the opening put on Marv's neck, when the file has one: marv.face/1's 'neck').
+    neck (the opening put on Marv's neck, when the file has one: marv.face/1's 'neck');
+    neck_down (then the head's own neck run down the frustum to neck_end_y, H073).
     Returns (mesh, report)."""
     neck_doc = face.get("neck") if neck else None
     cage = build_cage(face)
@@ -960,6 +1020,24 @@ def build_head(face, *, fit=True, anchors=True, widen=True, swap_targets=None, n
                     "bitragion_submandibular_arc": target["bitragion_submandibular_arc"]},
     }
     report.update(extra)
+    if neck_doc is not None and neck_down:
+        before = face_normals(m)
+        n_faces = len(m.faces)
+        end = extend_neck(m, face)
+        nk = face["neck"]
+        on = max(abs(math.hypot(p[0], p[2]) - neck_radius(nk, p[1]))
+                 for p in (m.verts[v] for f in m.faces[n_faces:] for v in f))
+        ys = [m.verts[v][1] for v in end]
+        report.update({
+            "neck_end_y": neck_end_y(face),
+            "neck_rings": m.tags["neck_rings"],
+            "neck_faces": len(m.faces) - n_faces,
+            "neck_off_frustum_mm": on,
+            "neck_end_spread_mm": max(ys) - min(ys),
+            "mesh_with_neck": topology(m),
+            "inconsistent_edges_with_neck": inconsistent_edges(m),
+            "flipped_faces_head_kept": flipped(before, face_normals(m)[:len(before)]),
+        })
     return m, report
 
 
