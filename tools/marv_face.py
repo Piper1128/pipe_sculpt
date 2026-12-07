@@ -225,7 +225,8 @@ def join_face(context, body, verts, faces, neck, end_y, joints_doc, core, band_m
 
 JAW_BAND_MM = 4.0        # assumed: the jaw's weight goes 1 -> 0 across this either side
 JAW_FADE_MM = 8.0        # assumed: and fades out over this behind the jaw joint, above the throat
-JAW_SMOOTH_PASSES = 30   # assumed (H078): the jaw's weights smoothed this often, half way
+JAW_SMOOTH_PASSES = 100  # assumed (H079; 30 in H078): the jaw's weights smoothed this often, half way
+CHIN_HOLD_MM = 16.0      # assumed (H079): plane weight 1 this far in front of the throat is held
 EYEBALL_N = 6            # the eyeball's cube-sphere resolution (6 x 6 quads per side)
 
 
@@ -385,7 +386,7 @@ def smooth_jaw(w, region, held, nb, passes=JAW_SMOOTH_PASSES, factor=0.5):
 
 
 def weight_face(mesh, face_doc, joints_doc, core, report, heat_only=False,
-                smooth_passes=JAW_SMOOTH_PASSES):
+                smooth_passes=JAW_SMOOTH_PASSES, hold_chin=True):
     """After Generate Rig (Heat): the jaw's weights on the head's vertices from jaw_weight,
     the other bones' scaled by 1 minus it; one eyeball per eye joined to the mesh, every
     vertex 100 % its eye bone; no other vertex keeps an eye weight. heat_only: the jaw's
@@ -423,7 +424,8 @@ def weight_face(mesh, face_doc, joints_doc, core, report, heat_only=False,
     lips = [pm[i] for i in head if part.data[i].value in (PART_UPPER_LIP, PART_LOWER_LIP, PART_CORNER)]
     in_mouth = mouth_box(lips)
     held = {i for i in head if part.data[i].value in (PART_UPPER_LIP, PART_LOWER_LIP, PART_CORNER)
-            or in_mouth(pm[i])}
+            or in_mouth(pm[i])
+            or (hold_chin and plane_w[i] == 1.0 and pm[i][2] >= throat_z + CHIN_HOLD_MM)}
     nb = [[] for _ in me.vertices]
     for e in me.edges:
         a, b = e.vertices
@@ -507,6 +509,8 @@ def weight_face(mesh, face_doc, joints_doc, core, report, heat_only=False,
     report["face_weights"] = {
         "heat_only": heat_only,
         "smooth_passes": smooth_passes,
+        "hold_chin": hold_chin,
+        "held_vertices": len(held),
         "jaw_lower_lip_middle_min": min(wt(i, "jaw") for i in lo_mid) if lo_mid else None,
         "jaw_upper_lip_middle_max": max(wt(i, "jaw") for i in up_mid) if up_mid else None,
         "jaw_menton_vertex": wt(ment, "jaw"),

@@ -83,6 +83,7 @@ def _args():
     p.add_argument("--face-heat-only", action="store_true")
     p.add_argument("--face-jaw-check", type=float, default=0.0)
     p.add_argument("--face-jaw-smooth", type=int, default=-1)  # passes; 0 is H078's control
+    p.add_argument("--face-jaw-no-chin-hold", action="store_true")  # H079's control
     return p.parse_args(argv)
 
 
@@ -265,7 +266,7 @@ def _run(args, report):
         try:
             smooth = {} if args.face_jaw_smooth < 0 else {"smooth_passes": args.face_jaw_smooth}
             marv_face.weight_face(mesh, face_doc, doc, core, report, heat_only=args.face_heat_only,
-                                  **smooth)
+                                  hold_chin=not args.face_jaw_no_chin_hold, **smooth)
             if args.face_jaw_check:
                 marv_face.pose_jaw_check(bpy.context, mesh, face_doc, doc, core,
                                          args.face_jaw_check, report)
