@@ -501,18 +501,26 @@ def build_cage(face):
     })
     # anchors: lattice corners away from every feature, where the head is Marv's ellipsoid;
     # the fit holds them there and so undoes Catmull-Clark's shrinkage of the skull
-    anchors = set()
+    anchors, low = set(), set()
     for i in range(0, N + 1, 3):
         for j in range(0, N + 1, 3):
             anchors.add(lv("+y", i, j))
             anchors.add(lv("-z", i, j))
+            if j < h:
+                low.add(lv("-z", i, j))
             if i >= EAR_COLS[-1] + 2 or j >= EAR_ROWS[-1] + 3:
                 anchors.add(lv("+x", i, j))
                 anchors.add(lv("-x", N - i, j))
+                if j < h:
+                    low.update((lv("+x", i, j), lv("-x", N - i, j)))
             if j <= N // 2 - NECK_HALF - 1:
                 anchors.add(lv("-y", i, j))
+                low.add(lv("-y", i, j))
     landmark_vs = {v for k, vs in m.tags.items() if k.startswith(("lm:", "lme:")) for v in vs}
     m.tags["anchor"] = sorted(anchors - landmark_vs)
+    # under the tragion's height the skull becomes the jaw's underside and the nape once
+    # the opening is put on the neck (H072): those anchors are dropped then
+    m.tags["anchor_low"] = sorted(low - landmark_vs)
     top, bot = EAR_ROWS[-1] + 1, EAR_ROWS[0]
     i0, i1 = EAR_COLS[0], EAR_COLS[-1] + 1
     m.tags["lm:ear_top_right"] = [lv("+x", i, top) for i in range(i0, i1 + 1)]
@@ -554,6 +562,7 @@ def build_cage(face):
         vs = sorted({v for fi in cells for v in m.faces[fi]})
         m.tags["ear_" + side] = vs
 
+    m.tags["neck_opening"] = boundary_loop(m, neck)
     delete_faces(m, eye_r + eye_l + mouth + neck)
     del m.tags["cube_index"]  # lattice lookups are done; the ids change below
     m.compact()
@@ -804,18 +813,50 @@ def face_targets(face):
 FIT_ITERATIONS = 8
 
 
-def fit_landmarks(m, targets, iterations=FIT_ITERATIONS, anchors=True):
-    """Thin-plate fit of the 'lm:'/'lme:' landmarks and the anchors. A landmark that is a
-    centroid of several vertices does not land exactly where one spline maps its old
-    centroid, so the targets are corrected by the residual and the spline solved again."""
+def neck_radius(neck, y):
+    """Marv's neck frustum's radius at height y (linear between its ends)."""
+    b, t = neck["bottom"], neck["top"]
+    return b["r"] + (y - b["y"]) / (t["y"] - b["y"]) * (t["r"] - b["r"])
+
+
+def junction_point(neck, theta):
+    """Where the plane through the throat and the nape (it holds the x axis) cuts Marv's
+    neck frustum at angle theta about the neck's axis (0 = front, +pi/2 = +x)."""
+    T, B = neck["throat"], neck["nape"]
+    k = (B[1] - T[1]) / (B[2] - T[2])          # plane: y = T.y + k (z - T.z)
+    b = neck["bottom"]
+    g = (neck["top"]["r"] - b["r"]) / (neck["top"]["y"] - b["y"])  # r(y) = r0 + g (y - y0)
+    c = math.cos(theta)
+    y = (T[1] + k * (c * (b["r"] - g * b["y"]) - T[2])) / (1.0 - k * g * c)
+    r = neck_radius(neck, y)
+    return [r * math.sin(theta), y, r * c]
+
+
+def junction_targets(m, neck):
+    """{vertex: target} for the head's neck opening: each vertex onto the junction ring at
+    its own angle about the neck's axis."""
+    loop = _loop_now(m, m.tags["neck_opening"])
+    return {v: junction_point(neck, math.atan2(m.verts[v][0], m.verts[v][2])) for v in loop}
+
+
+def fit_landmarks(m, targets, iterations=FIT_ITERATIONS, anchors=True, neck=None):
+    """Thin-plate fit of the 'lm:'/'lme:' landmarks and the anchors (and, given Marv's neck,
+    the neck opening onto the junction ring, without the skull's lower anchors). A landmark
+    that is a centroid of several vertices does not land exactly where one spline maps its
+    old centroid, so the targets are corrected by the residual and the spline solved again."""
     base = [list(p) for p in m.verts]
     src_lm = landmark_points(m)
     names = list(FIT_NAMES)
     anchor_ids = m.tags["anchor"] if anchors else []
-    src = [src_lm[k] for k in names] + [base[v] for v in anchor_ids]
+    anchor_at = m.tags["anchor_at"]
+    keep = [i for i, v in enumerate(anchor_ids)
+            if neck is None or v not in set(m.tags["anchor_low"])]
+    ring = junction_targets(m, neck) if neck is not None else {}
+    src = ([src_lm[k] for k in names] + [base[anchor_ids[i]] for i in keep]
+           + [base[v] for v in ring])
     goal = {k: list(targets[k]) for k in names}
     aim = {k: list(targets[k]) for k in names}
-    anchor_goal = [list(m.tags["anchor_at"][i]) for i in range(len(anchor_ids))]
+    anchor_goal = [list(anchor_at[i]) for i in keep] + [ring[v] for v in ring]
     for _ in range(iterations):
         f = thin_plate(src, [aim[k] for k in names] + anchor_goal)
         m.verts = [f(p) for p in base]
@@ -825,14 +866,26 @@ def fit_landmarks(m, targets, iterations=FIT_ITERATIONS, anchors=True):
     return m
 
 
-def build_head(face, *, fit=True, anchors=True, widen=True, swap_targets=None):
+def submandibular_arc(m, lm, throat):
+    """Surface length from tragion to tragion under the jaw: the section by the plane through
+    both tragia and Marv's throat, in front of the tragia (H072). The opening lies in the
+    plane through throat and nape, which meets this one in the line through the throat
+    along x, so the section passes the opening only at the throat."""
+    tl, tr = lm["tragion_left"], lm["tragion_right"]
+    zt = (tl[2] + tr[2]) / 2
+    return plane_section_length(m, tl, tr, throat, lambda p: p[2] > zt)
+
+
+def build_head(face, *, fit=True, anchors=True, widen=True, swap_targets=None, neck=True):
     """The head: cage, one Catmull-Clark pass, the landmark fit, the cranium squared to
     head circumference (46).
 
     The keyword switches turn steps off for the controls: fit (the spline and the ears),
     anchors (the skull held on Marv's ellipsoid through the spline), widen (the squaring
-    to (46)); swap_targets=(a, b) swaps two targets (crossing landmarks must fold faces).
+    to (46)); swap_targets=(a, b) swaps two targets (crossing landmarks must fold faces);
+    neck (the opening put on Marv's neck, when the file has one: marv.face/1's 'neck').
     Returns (mesh, report)."""
+    neck_doc = face.get("neck") if neck else None
     cage = build_cage(face)
     cage_topo = topology(cage)
     cage_rings = mouth_eye_rings(cage)
@@ -851,7 +904,7 @@ def build_head(face, *, fit=True, anchors=True, widen=True, swap_targets=None):
         flips[name] = flipped(before, face_normals(m))
 
     if fit:
-        step("fit", lambda: fit_landmarks(m, tgt, anchors=anchors))
+        step("fit", lambda: fit_landmarks(m, tgt, anchors=anchors, neck=neck_doc))
         step("ears", lambda: place_ears(m, tgt))
     else:
         place_ears(m, tgt, move=False)
@@ -872,6 +925,18 @@ def build_head(face, *, fit=True, anchors=True, widen=True, swap_targets=None):
     lm = landmark_points(m)
     g_max, g_at = max_girth_above(m, y_g, lm["vertex"][1] - 1.0)
     del m.tags["anchor_at"]
+    if "neck" in face:
+        nk = face["neck"]
+        loop = _loop_now(m, m.tags["neck_opening"])
+        err = [math.dist(m.verts[v], junction_point(nk, math.atan2(m.verts[v][0], m.verts[v][2])))
+               for v in loop]
+        extra = {
+            "opening_to_ring_mm": max(err),
+            "opening_lowest_y": min(m.verts[v][1] for v in loop),
+            "submandibular_arc_mm": submandibular_arc(m, lm, nk["throat"]),
+        }
+    else:
+        extra = {}
     report = {
         "cage": cage_topo,
         "cage_rings": cage_rings,
@@ -889,9 +954,12 @@ def build_head(face, *, fit=True, anchors=True, widen=True, swap_targets=None):
         "head_circumference_mm": g_max,
         "head_circumference_at_y": g_at,
         "chin_arc_mm": chin_arc(m, lm),
+        "neck_fitted": neck_doc is not None,
         "targets": {"head_circumference": target["head_circumference"],
-                    "bitragion_chin_arc": target["bitragion_chin_arc"]},
+                    "bitragion_chin_arc": target["bitragion_chin_arc"],
+                    "bitragion_submandibular_arc": target["bitragion_submandibular_arc"]},
     }
+    report.update(extra)
     return m, report
 
 

@@ -1,12 +1,14 @@
 """Build the quad head from Marv's face landmarks (marv.face/1) and write it as OBJ.
 
     python3 tools/face_head.py FACE.json OUT.obj [--report R.json]
-        [--no-fit] [--no-anchors] [--no-widen] [--swap A B]
+        [--no-fit] [--no-anchors] [--no-widen] [--no-neck] [--swap A B]
 
 Pure Python (face_core.py), no Blender. The report holds the topology, the loops around
 the eyes and the mouth, the flips per deformation step, every landmark's error and the
-two ANSUR II arcs it reads (head circumference (46), bitragion chin arc (13)). The
-switches turn steps off for the controls in Marv's lab (H071). Exit 0 when written,
+two ANSUR II arcs it reads (head circumference (46), bitragion chin arc (13)). Given
+marv.face/1's `neck`, the head's neck opening is put on Marv's neck where the plane through
+throat and nape cuts it, and the report adds the submandibular arc (14) (H072). The
+switches turn steps off for the controls in Marv's lab (H071, H072). Exit 0 when written,
 2 when the input cannot be read or the head cannot be built.
 """
 from __future__ import annotations
@@ -28,6 +30,7 @@ def main(argv=None):
     ap.add_argument("--no-fit", action="store_true")
     ap.add_argument("--no-anchors", action="store_true")
     ap.add_argument("--no-widen", action="store_true")
+    ap.add_argument("--no-neck", action="store_true")
     ap.add_argument("--swap", nargs=2, metavar=("A", "B"))
     a = ap.parse_args(argv)
     try:
@@ -37,7 +40,7 @@ def main(argv=None):
             print("not marv.face/1: %r" % face.get("schema"), file=sys.stderr)
             return 2
         m, report = face_core.build_head(face, fit=not a.no_fit, anchors=not a.no_anchors,
-                                         widen=not a.no_widen,
+                                         widen=not a.no_widen, neck=not a.no_neck,
                                          swap_targets=tuple(a.swap) if a.swap else None)
     except (OSError, ValueError, KeyError) as e:
         print("could not build: %s" % e, file=sys.stderr)
