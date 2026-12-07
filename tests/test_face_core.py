@@ -120,3 +120,30 @@ def test_obj_is_deterministic(face, tmp_path):
     fc.write_obj(fc.build_head(face)[0], str(a))
     fc.write_obj(fc.build_head(face)[0], str(b))
     assert a.read_bytes() == b.read_bytes()
+
+
+CRANIUM = os.path.join(os.path.dirname(__file__), "data", "marv_face_female_p0_cranium.json")
+
+
+def _cranium_residual(cr, p):
+    t = (p[1] - cr["girth_y"]) / (cr["up"] if p[1] >= cr["girth_y"] else cr["down"])
+    return (p[0] / cr["semi_x"]) ** 2 + (p[2] / cr["semi_z"]) ** 2 + t * t - 1.0
+
+
+def test_cage_on_marvs_cranium_and_squaring_on_its_plane():
+    """Marv lab H076: with marv.face/1's cranium the cube-sphere's vertices lie on it and
+    (46) is measured on its girth plane; with cranium=False (the control) they do not."""
+    with open(CRANIUM, encoding="utf-8") as fh:
+        face = json.load(fh)
+    cr = face["cranium"]
+    # the anchors: lattice corners away from every feature, which no inset moves
+    on = fc.build_cage(face)
+    worst = max(abs(_cranium_residual(cr, on.verts[v])) for v in on.tags["anchor"])
+    assert worst < 1e-9
+    _, r = fc.build_head(face)
+    assert r["cranium"] and abs(r["girth_plane_y"] - cr["girth_y"]) < 1e-9
+    off_face = {k: v for k, v in face.items() if k != "cranium"}
+    off = fc.build_cage(off_face)
+    assert max(abs(_cranium_residual(cr, off.verts[v])) for v in off.tags["anchor"]) > 1e-3
+    _, r0 = fc.build_head(face, cranium=False)
+    assert not r0["cranium"] and abs(r0["girth_plane_y"] - cr["girth_y"]) > 1e-3

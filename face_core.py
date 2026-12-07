@@ -459,6 +459,13 @@ def _orient_ladder(m, loop):
     return best
 
 
+def cranium_scale(cranium, y):
+    """Marv's cranium's horizontal section at height y as a fraction of its widest
+    (marv.face/1 'cranium', lab H076: two half-ellipsoids sharing their widest section)."""
+    t = (y - cranium["girth_y"]) / (cranium["up"] if y >= cranium["girth_y"] else cranium["down"])
+    return math.sqrt(1.0 - t * t) if t * t < 1.0 else 0.0
+
+
 def build_cage(face):
     """The template head before subdivision and fit.
 
@@ -472,9 +479,19 @@ def build_cage(face):
     c = face["head_ellipsoid"]["centre"]
     r = face["head_ellipsoid"]["semi_axes"]
     m, grid = cube_sphere(N)
+    cr = face.get("cranium")
     for p in m.verts:
-        for k in range(3):
-            p[k] = c[k] + r[k] * p[k]
+        if cr is None:
+            for k in range(3):
+                p[k] = c[k] + r[k] * p[k]
+            continue
+        # Marv's cranium (lab H076): the vertex keeps the ellipsoid's height and its angle
+        # about the head's axis, and is moved horizontally onto the cranium there
+        rho = math.hypot(p[0], p[2])
+        y = c[1] + r[1] * p[1]
+        k = cranium_scale(cr, y)
+        u, w = (p[0] / rho, p[2] / rho) if rho > 0.0 else (0.0, 0.0)
+        p[0], p[1], p[2] = cr["semi_x"] * k * u, y, cr["semi_z"] * k * w
 
     front = grid["+z"]
     eye_r = [front[(i, EYE_ROW)] for i in EYE_COLS_RIGHT]
@@ -804,6 +821,10 @@ def face_targets(face):
     """Marv's landmarks by name, plus 'back': the ellipsoid's rear pole (no ANSUR landmark;
     the fit keeps the skull's length where Marv put it)."""
     t = {l["name"]: list(l["at"]) for l in face["landmarks"]}
+    cr = face.get("cranium")
+    if cr is not None:
+        t["back"] = [0.0, cr["girth_y"], -cr["semi_z"]]  # the cranium's rear at its widest
+        return t
     c = face["head_ellipsoid"]["centre"]
     r = face["head_ellipsoid"]["semi_axes"]
     t["back"] = [c[0], c[1], c[2] - r[2]]
@@ -935,7 +956,7 @@ def submandibular_arc(m, lm, throat):
 
 
 def build_head(face, *, fit=True, anchors=True, widen=True, swap_targets=None, neck=True,
-               neck_down=True):
+               neck_down=True, cranium=True):
     """The head: cage, one Catmull-Clark pass, the landmark fit, the cranium squared to
     head circumference (46).
 
@@ -943,8 +964,12 @@ def build_head(face, *, fit=True, anchors=True, widen=True, swap_targets=None, n
     anchors (the skull held on Marv's ellipsoid through the spline), widen (the squaring
     to (46)); swap_targets=(a, b) swaps two targets (crossing landmarks must fold faces);
     neck (the opening put on Marv's neck, when the file has one: marv.face/1's 'neck');
-    neck_down (then the head's own neck run down the frustum to neck_end_y, H073).
+    neck_down (then the head's own neck run down the frustum to neck_end_y, H073);
+    cranium (the cage on Marv's cranium and the squaring on its girth plane, when the file
+    has one: marv.face/1's 'cranium', H076; off, the exterior's ellipsoid as before).
     Returns (mesh, report)."""
+    if not cranium and "cranium" in face:
+        face = {k: v for k, v in face.items() if k != "cranium"}
     neck_doc = face.get("neck") if neck else None
     cage = build_cage(face)
     cage_topo = topology(cage)
@@ -972,8 +997,12 @@ def build_head(face, *, fit=True, anchors=True, widen=True, swap_targets=None, n
     lm = landmark_points(m)
     target = {c["name"]: c["measured_mm"] for c in face["checks"]}
     centre = face["head_ellipsoid"]["centre"]
-    y_start = girth_level(lm, BROW_ABOVE_SELLION_MM)
+    if "cranium" in face:
+        y_start = face["cranium"]["girth_y"] - GIRTH_RAMP_MM  # measured on Marv's plane
+    else:
+        y_start = girth_level(lm, BROW_ABOVE_SELLION_MM)
     ext0 = extents_above(m, centre, y_start)
+    pre_square = [list(p) for p in m.verts]
     n_max, y_g = 2.0, y_start + GIRTH_RAMP_MM
     girth_before = horizontal_girth(m, y_g)
     if widen:
@@ -981,6 +1010,7 @@ def build_head(face, *, fit=True, anchors=True, widen=True, swap_targets=None, n
         step("squaring", lambda: out.update(r=square_to_girth(
             m, centre, face["head_ellipsoid"]["semi_axes"], y_start, target["head_circumference"])))
         n_max, y_g = out["r"]
+    square_move = max(math.dist(a, b) for a, b in zip(pre_square, m.verts))
     ext1 = extents_above(m, centre, y_start)
     lm = landmark_points(m)
     g_max, g_at = max_girth_above(m, y_g, lm["vertex"][1] - 1.0)
@@ -1009,6 +1039,8 @@ def build_head(face, *, fit=True, anchors=True, widen=True, swap_targets=None, n
         "girth_plane_y": y_g,
         "girth_before_squaring_mm": girth_before,
         "squaring_n": n_max,
+        "squaring_max_move_mm": square_move,
+        "cranium": "cranium" in face,
         "breadth_length_above_before_mm": ext0,
         "breadth_length_above_after_mm": ext1,
         "head_circumference_mm": g_max,

@@ -300,6 +300,11 @@ frustum, the body is cut at the highest level where it lies within 0.5 mm of the
 Measured on Marv's male (IronCore chain) and female: cut 17 / 8 mm under the neck end,
 bridge tilt at most 12.8 / 3.5 degrees (40.9 degrees for the male with a fixed 8 mm cut),
 validator passes, 0 unweighted vertices, 24 open edges (eyes and mouth). Not run in Unity.
+Given marv.face/1's `cranium` (Marv lab H076: the head's widest section, head breadth by
+head length, on (46)'s plane), the cage is put on that cranium instead of the ellipsoid and
+(46) is measured on its plane; the squaring then needs n 2.34 (male) / 2.74 (female) and
+moves the skull at most 4.6 / 8.3 mm, against n 3.47 / 4.10 and 13.3 / 15.6 mm with
+`--no-cranium`. The ears' tops, on that plane, end 0.8 / 1.2 mm off Marv's landmarks.
 Not yet: Jaw and eye bones, blendshapes. Nose, mouth and eye depth have no ANSUR II dimension; their sizes are assumed.
 
 Marv's example files (`joints-male.json`, `joints-female.json`, marv 703fd3f; up +Y,
