@@ -326,8 +326,10 @@ from `face_shapes_core.py` (pure Python); `--face-no-shapes` leaves both out. Al
 the FBX's `_Head` in Apple's order and move at least 1.8 mm, every Left/Right pair mirrors,
 eyeBlink closes the lids to 0.4-0.9 mm, jawOpen (25 degrees, baked) drops the menton
 50-55 mm, jawOpen + mouthClose seal the lips, tongueOut puts the tip 20 mm past the lower
-lip. Refuted on two points: the viewmodel split leaves faces moved by the jaw shapes and
-cheekPuff in `_Body`, and jawOpen folds 74 / 78 faces under the jaw. The Unity export now
+lip. Refuted on two points: the viewmodel split left faces moved by the jaw shapes and
+cheekPuff in `_Body`, and jawOpen folds 74 / 78 faces under the jaw. Marv lab H082
+(supported): the split now puts every face a shape key moves in `_Head`
+(`--split-by-bone-only` keeps the old rule), so `_Arms` and `_Body` move under no key. The Unity export now
 triangulates through the FBX exporter when a mesh has shape keys: its Triangulate
 modifier dropped them.
 Nose, mouth and eye depth and every blendshape's size have no ANSUR II dimension; they are assumed.
