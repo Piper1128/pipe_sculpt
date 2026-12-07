@@ -292,8 +292,15 @@ squared until its girth is head circumference (46). Measured on Marv's male and 
 3.34 / 3.97. Given marv.face/1's `neck` (Marv lab H072), the head's neck opening is put on
 Marv's neck frustum where the plane through throat and nape cuts it; the submandibular arc
 (14) then comes out at +3.7 % (male) / +2.5 % (female) unfitted, and 6 faces at the back
-of each of the male's ears turn over in the ears' swing (open). Not yet: sewing it onto the
-body, Jaw and eye bones, blendshapes, the FBX. Nose, mouth and eye depth have no ANSUR II dimension; their sizes are assumed.
+of each of the male's ears turn over in the ears' swing (open).
+`tools/marv_to_unity.py ... --face FACE.json --face-obj HEAD.obj` sews the head onto the
+body (`tools/marv_face.py`, Marv lab H073-H075): the head's neck is extended down Marv's
+frustum, the body is cut at the highest level where it lies within 0.5 mm of the frustum
+(`find_cut`), the old head is deleted and the two are joined by a bridge of edge loops.
+Measured on Marv's male (IronCore chain) and female: cut 17 / 8 mm under the neck end,
+bridge tilt at most 12.8 / 3.5 degrees (40.9 degrees for the male with a fixed 8 mm cut),
+validator passes, 0 unweighted vertices, 24 open edges (eyes and mouth). Not run in Unity.
+Not yet: Jaw and eye bones, blendshapes. Nose, mouth and eye depth have no ANSUR II dimension; their sizes are assumed.
 
 Marv's example files (`joints-male.json`, `joints-female.json`, marv 703fd3f; up +Y,
 forward +Z, right +X, no Toes) pass with `--box-mesh 40`: 19 deform bones, the
