@@ -1,0 +1,59 @@
+"""Build the quad head from Marv's face landmarks (marv.face/1) and write it as OBJ.
+
+    python3 tools/face_head.py FACE.json OUT.obj [--report R.json]
+        [--no-fit] [--no-anchors] [--no-widen] [--swap A B]
+
+Pure Python (face_core.py), no Blender. The report holds the topology, the loops around
+the eyes and the mouth, the flips per deformation step, every landmark's error and the
+two ANSUR II arcs it reads (head circumference (46), bitragion chin arc (13)). The
+switches turn steps off for the controls in Marv's lab (H071). Exit 0 when written,
+2 when the input cannot be read or the head cannot be built.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import face_core  # noqa: E402
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("face")
+    ap.add_argument("obj")
+    ap.add_argument("--report")
+    ap.add_argument("--no-fit", action="store_true")
+    ap.add_argument("--no-anchors", action="store_true")
+    ap.add_argument("--no-widen", action="store_true")
+    ap.add_argument("--swap", nargs=2, metavar=("A", "B"))
+    a = ap.parse_args(argv)
+    try:
+        with open(a.face, encoding="utf-8") as fh:
+            face = json.load(fh)
+        if face.get("schema") != "marv.face/1":
+            print("not marv.face/1: %r" % face.get("schema"), file=sys.stderr)
+            return 2
+        m, report = face_core.build_head(face, fit=not a.no_fit, anchors=not a.no_anchors,
+                                         widen=not a.no_widen,
+                                         swap_targets=tuple(a.swap) if a.swap else None)
+    except (OSError, ValueError, KeyError) as e:
+        print("could not build: %s" % e, file=sys.stderr)
+        return 2
+    face_core.write_obj(m, a.obj)
+    report["input"] = {"face": os.path.basename(a.face), "sex": face.get("sex"),
+                       "height_mm": face.get("height_mm")}
+    if a.report:
+        with open(a.report, "w", encoding="utf-8", newline="\n") as fh:
+            json.dump(report, fh, indent=1, sort_keys=True)
+            fh.write("\n")
+    print(json.dumps({"obj": a.obj, "faces": report["mesh"]["faces"],
+                      "head_circumference_mm": round(report["head_circumference_mm"], 3),
+                      "chin_arc_mm": round(report["chin_arc_mm"], 3)}))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
