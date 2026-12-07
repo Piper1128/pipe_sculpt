@@ -317,9 +317,20 @@ skips it) and the jaw's weights smoothed 30 passes (`--face-jaw-smooth N`): the 
 chin's jaw weight drops to 0.76 / 0.83 and the pupils move 1.6-1.8 mm (open).
 Marv lab H080 (the default now): the jaw's weights are fixed at 0 over the mouth and 1
 under it and solved between (`--face-jaw-free MM`, 15): chin and lower lip 1, upper lip,
-nose and the head above the eyes 0 on both bodies; 8 / 10 faces still turn at 20 degrees,
-most just outside the mouth's corners.
-Not yet: Jaw and eye bones, blendshapes. Nose, mouth and eye depth have no ANSUR II dimension; their sizes are assumed.
+nose and the head above the eyes 0 on both bodies. ⚠ Marv errata 0013:
+`--face-jaw-check 20` turns the jaw *shut* (Marv's frame is left-handed); its report now
+carries `menton_move_marv`, and the opening is `--face-jaw-check -20`: 70 faces turn under
+the jaw's sides (female), not the 8 / 10 read before.
+Marv lab H081: Apple's ARKit 52 as shape keys, plus a tongue in the mouth bag (all the jaw's),
+from `face_shapes_core.py` (pure Python); `--face-no-shapes` leaves both out. All 52 reach
+the FBX's `_Head` in Apple's order and move at least 1.8 mm, every Left/Right pair mirrors,
+eyeBlink closes the lids to 0.4-0.9 mm, jawOpen (25 degrees, baked) drops the menton
+50-55 mm, jawOpen + mouthClose seal the lips, tongueOut puts the tip 20 mm past the lower
+lip. Refuted on two points: the viewmodel split leaves faces moved by the jaw shapes and
+cheekPuff in `_Body`, and jawOpen folds 74 / 78 faces under the jaw. The Unity export now
+triangulates through the FBX exporter when a mesh has shape keys: its Triangulate
+modifier dropped them.
+Nose, mouth and eye depth and every blendshape's size have no ANSUR II dimension; they are assumed.
 
 Marv's example files (`joints-male.json`, `joints-female.json`, marv 703fd3f; up +Y,
 forward +Z, right +X, no Toes) pass with `--box-mesh 40`: 19 deform bones, the
