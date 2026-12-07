@@ -338,6 +338,13 @@ it, and the head's opening, its neck run and `marv_face.find_cut` follow it (a r
 gives the old geometry to the OBJ's last digit). Refuted for the jaw: jawOpen turns 100 / 98
 faces (from 74 / 78), while the old round neck made the male head pass through itself at
 rest (220 triangle pairs at the throat) and the new one does not.
+Marv lab H084/H085: `jaw_weights(..., chin_z)` fixes the jaw's 1 under the plane only on the
+chin (z >= the menton's, less `CHIN_TOL_MM` 0.01: a `>=` on the fitted, float32 menton lost
+it in H084); `--face-jaw-chin-off` is H080's rule. jawOpen turns 15 degrees with the joint
+gliding 10 mm forward and 4 mm down (`JAW_OPEN_DEG`, `JAW_GLIDE_MM`, `JAW_GLIDE_DOWN`,
+assumed). The shapes' report counts head faces outside the mouth that pass through each
+other (`self_overlap_rest`, `self_overlap_jaw_open`, bpy BVHTree) and the menton's weight.
+Both Marv bodies: jawOpen turns 2 faces by the mouth, 0 overlapping pairs.
 Nose, mouth and eye depth and every blendshape's size have no ANSUR II dimension; they are assumed.
 
 Marv's example files (`joints-male.json`, `joints-female.json`, marv 703fd3f; up +Y,
