@@ -76,6 +76,12 @@ def _args():
     p.add_argument("--face-band", type=float, default=8.0)
     p.add_argument("--face-at-junction", action="store_true")  # H073/H074's control only
     p.add_argument("--face-fixed-cut", action="store_true")    # H075's control only
+    # The face bones (marv.face/1 'joints': Jaw, LeftEye, RightEye; Marv lab H077): the
+    # jaw weighted under the plane through the jaw joints and the mouth's corners, an
+    # eyeball per eye. --face-heat-only leaves the jaw's weights as Heat gives them (the
+    # control); --face-jaw-check DEG turns the jaw and measures the posed mesh.
+    p.add_argument("--face-heat-only", action="store_true")
+    p.add_argument("--face-jaw-check", type=float, default=0.0)
     return p.parse_args(argv)
 
 
@@ -214,12 +220,18 @@ def _run(args, report):
         sys.path.insert(0, _ADDON_ROOT)
         import face_core
         with open(args.face_obj, encoding="utf-8") as fh:
-            verts, faces = marv_face.read_head(fh.read(), doc, core)
+            obj_text = fh.read()
+        verts, faces = marv_face.read_head(obj_text, doc, core)
+        mv, tags = marv_face.read_obj_marv(obj_text)
+        parts = marv_face.face_parts(mv, tags) if "lip_line" in tags else None
         try:
             marv_face.join_face(bpy.context, mesh, verts, faces, face_doc["neck"],
                                 face_core.neck_end_y(face_doc), doc, core, args.face_band, report,
                                 at_junction=args.face_at_junction,
-                                fixed_cut=args.face_fixed_cut)
+                                fixed_cut=args.face_fixed_cut, parts=parts)
+            if "joints" in face_doc:
+                rigging = sys.modules[f"{_ADDON_NAME}.rigging"]
+                marv_face.add_face_bones(mesh, face_doc, doc, core, rigging.META_PROP, report)
         except Exception as e:  # noqa: BLE001 -- the report carries it
             report["notes"].append(f"join_face: {e!r}")
             return 1
@@ -247,6 +259,15 @@ def _run(args, report):
             marv_hands.weight_hands(mesh, texts, doc, core, report)
         except Exception as e:  # noqa: BLE001 -- the report carries it
             report["notes"].append(f"weight_hands: {e!r}")
+            return 1
+    if args.face and "joints" in face_doc:
+        try:
+            marv_face.weight_face(mesh, face_doc, doc, core, report, heat_only=args.face_heat_only)
+            if args.face_jaw_check:
+                marv_face.pose_jaw_check(bpy.context, mesh, face_doc, doc, core,
+                                         args.face_jaw_check, report)
+        except Exception as e:  # noqa: BLE001 -- the report carries it
+            report["notes"].append(f"weight_face: {e!r}")
             return 1
     arm = mesh.modifiers["GTR Armature"].object
     report["armature"] = {

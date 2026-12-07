@@ -34,7 +34,7 @@ FINGER_BONES = frozenset(
 ARM_BONES = frozenset({
     "upper_arm.L", "upper_arm.R", "forearm.L", "forearm.R", "hand.L", "hand.R",
 }) | FINGER_BONES
-HEAD_BONES = frozenset({"head"})
+HEAD_BONES = frozenset({"head", "jaw", "eye.L", "eye.R"})
 
 
 def part_of_bone(bone: str) -> str:

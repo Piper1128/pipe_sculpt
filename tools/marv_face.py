@@ -23,6 +23,12 @@ from __future__ import annotations
 import math
 
 FACE_ATTR = "marv_face"  # 1 = a vertex of the sewn-on head, 0 = the body
+PART_ATTR = "marv_face_part"  # H077: which part of the face a vertex is (PART_* below)
+PART_UPPER_LIP, PART_LOWER_LIP, PART_CORNER, PART_NOSE = 1, 2, 3, 4
+PART_EYE_HOLE = {"left": 5, "right": 6}
+PART_EYEBALL = {"left": 7, "right": 8}
+EYE_BONE = {"left": "eye.L", "right": "eye.R"}   # Marv's left (x < 0) is Blender's +X
+UNITY_EYE = {"left": "LeftEye", "right": "RightEye"}
 
 
 def junction_plane(neck):
@@ -78,7 +84,7 @@ def find_cut(points, neck, end_y, band_mm):
 
 
 def join_face(context, body, verts, faces, neck, end_y, joints_doc, core, band_mm, report,
-              at_junction=False, fixed_cut=False):
+              at_junction=False, fixed_cut=False, parts=None):
     """Replace the body's head by the head (verts, faces in Blender's frame), whose own
     neck ends in a level ring at end_y (Marv mm). The body is cut at find_cut's level, at
     least band_mm under it (fixed_cut: exactly band_mm, H074's cut, the control of H075).
@@ -115,6 +121,10 @@ def join_face(context, body, verts, faces, neck, end_y, joints_doc, core, band_m
     mark = head.data.attributes.new(name=FACE_ATTR, type='INT', domain='POINT')
     for i in range(len(head.data.vertices)):
         mark.data[i].value = 1
+    if parts is not None:
+        pa = head.data.attributes.new(name=PART_ATTR, type='INT', domain='POINT')
+        for i, v in enumerate(parts):
+            pa.data[i].value = v
 
     bm = bmesh.new()
     bm.from_mesh(body.data)
@@ -209,3 +219,339 @@ def join_face(context, body, verts, faces, neck, end_y, joints_doc, core, band_m
                       "cut_below_end_mm": drop, "bridge_cuts": cuts,
                       "bridge_faces": len(tilt),
                       "bridge_max_tilt_deg": max(tilt) if tilt else None}
+
+
+# --------------------------------------------------------------- the jaw and the eyes (H077)
+
+JAW_BAND_MM = 4.0        # assumed: the jaw's weight goes 1 -> 0 across this either side
+JAW_FADE_MM = 8.0        # assumed: and fades out over this behind the jaw joint, above the throat
+EYEBALL_N = 6            # the eyeball's cube-sphere resolution (6 x 6 quads per side)
+
+
+def read_obj_marv(obj_text):
+    """The head OBJ in Marv's frame: (verts, {tag: [0-based vertex ids]}) from
+    face_core.write_obj's '# tag' lines."""
+    verts, tags = [], {}
+    for line in obj_text.splitlines():
+        if line.startswith("v "):
+            verts.append(tuple(float(x) for x in line.split()[1:4]))
+        elif line.startswith("# tag "):
+            f = line.split()
+            tags[f[2]] = [int(t) - 1 for t in f[3:]]
+    return verts, tags
+
+
+def face_parts(verts, tags):
+    """PART_* per head vertex (Marv's frame): the lip loop split at its corners (its
+    extreme x) into upper and lower halves by their mean height, the nose, the eye holes."""
+    parts = [0] * len(verts)
+    lip = tags["lip_line"]
+    n = len(lip)
+    i0 = min(range(n), key=lambda k: verts[lip[k]][0])
+    i1 = max(range(n), key=lambda k: verts[lip[k]][0])
+    a = [lip[(i0 + k) % n] for k in range(1, (i1 - i0) % n)]
+    b = [lip[(i1 + k) % n] for k in range(1, (i0 - i1) % n)]
+
+    def mean_y(vs):
+        return sum(verts[v][1] for v in vs) / len(vs)
+
+    upper, lower = (a, b) if mean_y(a) > mean_y(b) else (b, a)
+    for v in upper:
+        parts[v] = PART_UPPER_LIP
+    for v in lower:
+        parts[v] = PART_LOWER_LIP
+    parts[lip[i0]] = parts[lip[i1]] = PART_CORNER
+    for v in tags.get("nose", []):
+        parts[v] = PART_NOSE
+    for side in ("left", "right"):
+        for v in tags.get("eye_hole_" + side, []):
+            parts[v] = PART_EYE_HOLE[side]
+    return parts
+
+
+def _face_joints(face_doc):
+    j = {b["name"]: b for b in face_doc.get("joints", [])}
+    missing = {"Jaw", "LeftEye", "RightEye"} - set(j)
+    if missing:
+        raise RuntimeError(f"marv.face/1 has no joint {sorted(missing)} (Marv H077)")
+    return j
+
+
+def add_face_bones(mesh, face_doc, joints_doc, core, meta_prop, report):
+    """Jaw, LeftEye, RightEye from marv.face/1 into the mesh's bone metadata (meta_prop:
+    rigging.META_PROP), parented to the head, before Generate Rig."""
+    import json
+
+    parsed = core.parse_joints(joints_doc)
+    m, s = parsed["matrix"], parsed["scale"]
+    payload = json.loads(mesh[meta_prop])
+    ids = {b["id"] for b in payload["bones"]}
+    if "head" not in ids:
+        raise RuntimeError("the bone metadata has no head")
+    added = []
+    for name, b in _face_joints(face_doc).items():
+        bone = core.UNITY_TO_PIPESCULPT[name]
+        if bone in ids:
+            continue
+        payload["bones"].append({
+            "id": bone, "parent": core.UNITY_TO_PIPESCULPT[b["parent"]],
+            "head": list(core._transform(m, s, tuple(b["center"]))),
+            "tail": list(core._transform(m, s, tuple(b["tail"]))),
+            "kind": 'D',
+        })
+        added.append(bone)
+    mesh[meta_prop] = json.dumps(payload)
+
+    # one eyeball per eye, a separate island of the mesh, marked PART_EYEBALL
+    import bmesh
+    me = mesh.data
+    if me.attributes.get(PART_ATTR) is None:
+        raise RuntimeError(f"the mesh has no '{PART_ATTR}' (join_face marks it)")
+    fj = _face_joints(face_doc)
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    layer = bm.verts.layers.int.get(PART_ATTR)
+    counts = {}
+    for side in ("left", "right"):
+        j = fj[UNITY_EYE[side]]
+        ev, ef = eyeball(j["center"], math.dist(j["center"], j["tail"]))
+        new = [bm.verts.new(core._transform(m, s, tuple(p))) for p in ev]
+        for v in new:
+            v[layer] = PART_EYEBALL[side]
+        for f in ef:
+            bm.faces.new([new[k] for k in f])
+        counts[side] = len(new)
+    bm.to_mesh(me)
+    bm.free()
+    report.setdefault("face_bones", {}).update({"added": sorted(added), "eyeball_vertices": counts})
+
+
+def _clamp01(x):
+    return 0.0 if x < 0.0 else 1.0 if x > 1.0 else x
+
+
+def jaw_weight(p, jaw, corner, throat_z):
+    """The jaw's weight at p (Marv's frame, mm): 1 under the plane through the jaw joints'
+    line (along x through jaw) and the mouth's corners, 0 over it, linear across
+    JAW_BAND_MM either side; faded to 0 over JAW_FADE_MM behind the jaw joint and over
+    JAW_FADE_MM in front of the throat (the neck's front, under the jaw; the throat lies
+    about as low as the menton, so a fade by height would take the chin, H077)."""
+    dy, dz = corner[1] - jaw[1], corner[2] - jaw[2]
+    k = math.hypot(dy, dz)
+    ny, nz = -dz / k, dy / k          # perpendicular to (dy, dz) in the y-z plane
+    if ny < 0.0:
+        ny, nz = -ny, -nz             # pointing up
+    d = (p[1] - jaw[1]) * ny + (p[2] - jaw[2]) * nz
+    w = _clamp01(0.5 - d / (2.0 * JAW_BAND_MM))
+    w *= _clamp01(1.0 + (p[2] - jaw[2]) / JAW_FADE_MM)
+    w *= _clamp01((p[2] - throat_z) / JAW_FADE_MM)
+    return w
+
+
+def eyeball(centre, radius, n=EYEBALL_N):
+    """A quad sphere (face_core.cube_sphere) of the radius about centre, Marv's frame:
+    (verts, faces)."""
+    import face_core
+    m, _ = face_core.cube_sphere(n)
+    return ([[centre[k] + radius * p[k] for k in range(3)] for p in m.verts],
+            [list(f) for f in m.faces])
+
+
+def weight_face(mesh, face_doc, joints_doc, core, report, heat_only=False):
+    """After Generate Rig (Heat): the jaw's weights on the head's vertices from jaw_weight,
+    the other bones' scaled by 1 minus it; one eyeball per eye joined to the mesh, every
+    vertex 100 % its eye bone; no other vertex keeps an eye weight. heat_only: the jaw's
+    weights stay Heat's (H077's control); the eyes are done the same."""
+    import bmesh
+
+    parsed = core.parse_joints(joints_doc)
+    m, s = parsed["matrix"], parsed["scale"]
+
+    def to_marv(v):
+        return tuple(sum(m[i][k] * v[i] for i in range(3)) / s for k in range(3))
+
+    fj = _face_joints(face_doc)
+    lm = {l["name"]: l["at"] for l in face_doc["landmarks"]}
+    jaw = fj["Jaw"]["center"]
+    me = mesh.data
+    part = me.attributes.get(PART_ATTR)
+    mark = me.attributes.get(FACE_ATTR)
+    if part is None or mark is None:
+        raise RuntimeError(f"the mesh has no '{PART_ATTR}' / '{FACE_ATTR}' (join_face marks them)")
+    head = [i for i in range(len(me.vertices)) if mark.data[i].value]
+    pm = [to_marv(v.co) for v in me.vertices]
+    corners = [pm[i] for i in head if part.data[i].value == PART_CORNER]
+    if len(corners) != 2:
+        raise RuntimeError(f"{len(corners)} mouth corners marked, 2 expected")
+    corner = [(corners[0][k] + corners[1][k]) / 2 for k in range(3)]
+    throat_z = face_doc["neck"]["throat"][2]
+
+    for g in ("jaw", "eye.L", "eye.R"):
+        if g not in mesh.vertex_groups:
+            raise RuntimeError(f"no vertex group {g} (add_face_bones before Generate Rig)")
+    gname = {g.index: g.name for g in mesh.vertex_groups}
+    eye_groups = set(EYE_BONE.values())
+    for i in head if not heat_only else []:
+        w = jaw_weight(pm[i], jaw, corner, throat_z)
+        old = {gname[g.group]: g.weight for g in me.vertices[i].groups
+               if g.weight > 0.0 and gname[g.group] not in eye_groups and gname[g.group] != "jaw"}
+        # Unity skins with 4 bones: the jaw takes one of them
+        keep = 3 if w > 0.0 else 4
+        old = dict(sorted(old.items(), key=lambda kv: -kv[1])[:keep])
+        tot = sum(old.values())
+        for g in mesh.vertex_groups:
+            g.remove([i])
+        if tot <= 0.0 and w < 1.0:
+            old, tot = {"head": 1.0}, 1.0
+        for b, x in old.items():
+            if (1.0 - w) * x / tot > 0.0:
+                mesh.vertex_groups[b].add([i], (1.0 - w) * x / tot, 'REPLACE')
+        if w > 0.0:
+            mesh.vertex_groups["jaw"].add([i], w, 'REPLACE')
+    # no vertex but an eyeball's keeps an eye weight, and none off the head a jaw weight
+    head_set = set(head)
+    for i in range(len(me.vertices)):
+        ws = {gname[g.group]: g.weight for g in me.vertices[i].groups if g.weight > 0.0}
+        strip = eye_groups | ({"jaw"} if i not in head_set and not heat_only else set())
+        if not strip & set(ws):
+            continue
+        for e in strip & set(ws):
+            mesh.vertex_groups[e].remove([i])
+        rest = {b: x for b, x in ws.items() if b not in strip}
+        tot = sum(rest.values())
+        if tot <= 0.0:
+            mesh.vertex_groups["head"].add([i], 1.0, 'REPLACE')
+            continue
+        for b, x in rest.items():
+            mesh.vertex_groups[b].add([i], x / tot, 'REPLACE')
+
+    added = {side: [i for i in range(len(me.vertices)) if part.data[i].value == PART_EYEBALL[side]]
+             for side in ("left", "right")}
+    radius = {side: math.dist(fj[UNITY_EYE[side]]["center"], fj[UNITY_EYE[side]]["tail"])
+              for side in ("left", "right")}
+    for side, vs in added.items():
+        if not vs:
+            raise RuntimeError(f"no {side} eyeball (add_face_bones joins them)")
+        for e in eye_groups:
+            mesh.vertex_groups[e].remove(vs)
+        for g in mesh.vertex_groups:
+            g.remove(vs)
+        mesh.vertex_groups[EYE_BONE[side]].add(vs, 1.0, 'REPLACE')
+    n0 = len(me.vertices)
+    eyeball_set = {i for vs in added.values() for i in vs}
+
+    # the report: what H077 (3) and (4) read
+    gname = {g.index: g.name for g in mesh.vertex_groups}
+    pm = [to_marv(v.co) for v in me.vertices]
+
+    def wt(i, b):
+        return sum(g.weight for g in me.vertices[i].groups if gname[g.group] == b)
+
+    lips = [i for i in head if part.data[i].value in (PART_UPPER_LIP, PART_LOWER_LIP)]
+    half = (max(pm[i][0] for i in lips) - min(pm[i][0] for i in lips)) / 6.0
+    up_mid = [i for i in head if part.data[i].value == PART_UPPER_LIP and abs(pm[i][0]) <= half]
+    lo_mid = [i for i in head if part.data[i].value == PART_LOWER_LIP and abs(pm[i][0]) <= half]
+    nose = [i for i in head if part.data[i].value == PART_NOSE]
+    eye_y = min(lm["pupil_left"][1], lm["pupil_right"][1])
+    above = [i for i in head if pm[i][1] > eye_y]
+    ment = min(head, key=lambda i: math.dist(pm[i], lm["menton"]))
+    eye_other = [i for i in range(n0) if i not in eyeball_set and any(gname[g.group] in eye_groups and g.weight > 0.0
+                                             for g in me.vertices[i].groups)]
+    ball_ok = all(abs(wt(i, EYE_BONE[side]) - 1.0) < 1e-6 and
+                  sum(g.weight for g in me.vertices[i].groups if g.weight > 0.0) < 1.0 + 1e-6
+                  for side, vs in added.items() for i in vs)
+    hole_out = {}
+    for side in ("left", "right"):
+        c = fj[UNITY_EYE[side]]["center"]
+        hole = [i for i in head if part.data[i].value == PART_EYE_HOLE[side]]
+        hole_out[side] = max(math.dist(pm[i], c) - radius[side] for i in hole) if hole else None
+    report["face_weights"] = {
+        "heat_only": heat_only,
+        "jaw_lower_lip_middle_min": min(wt(i, "jaw") for i in lo_mid) if lo_mid else None,
+        "jaw_upper_lip_middle_max": max(wt(i, "jaw") for i in up_mid) if up_mid else None,
+        "jaw_menton_vertex": wt(ment, "jaw"),
+        "jaw_menton_vertex_mm": math.dist(pm[ment], lm["menton"]),
+        "jaw_nose_max": max(wt(i, "jaw") for i in nose) if nose else None,
+        "jaw_above_eyes_max": max(wt(i, "jaw") for i in above) if above else None,
+        "lip_middle_vertices": [len(up_mid), len(lo_mid)],
+        "eyeballs_all_eye_bone": ball_ok,
+        "eye_weight_outside_eyeballs": len(eye_other),
+        "eye_hole_outside_eyeball_mm": hole_out,
+        "head_vertices_inside_eyeballs": sum(
+            1 for i in head for side in ("left", "right")
+            if math.dist(pm[i], fj[UNITY_EYE[side]]["center"]) < radius[side] - 1e-6),
+    }
+
+
+def pose_jaw_check(context, mesh, face_doc, joints_doc, core, deg, report):
+    """Turn the jaw deg about the jaw joints' line (Marv's x) and measure the evaluated mesh:
+    the menton's vertex, the upper lip's middle, and the head faces that turn over outside
+    a box round the lips and the mouth bag. The pose is reset after."""
+    import mathutils
+
+    parsed = core.parse_joints(joints_doc)
+    m, s = parsed["matrix"], parsed["scale"]
+
+    def to_marv(v):
+        return tuple(sum(m[i][k] * v[i] for i in range(3)) / s for k in range(3))
+
+    arm = mesh.modifiers["GTR Armature"].object
+    pb = arm.pose.bones["jaw"]
+    me = mesh.data
+    part = me.attributes[PART_ATTR]
+    mark = me.attributes[FACE_ATTR]
+    head = [i for i in range(len(me.vertices)) if mark.data[i].value]
+    lm = {l["name"]: l["at"] for l in face_doc["landmarks"]}
+
+    def evaluated():
+        dg = context.evaluated_depsgraph_get()
+        ev = mesh.evaluated_get(dg)
+        em = ev.to_mesh()
+        co = [to_marv(mesh.matrix_world @ v.co) for v in em.vertices]
+        nrm = [tuple(p.normal) for p in em.polygons]
+        ev.to_mesh_clear()
+        return co, nrm
+
+    rest, n0 = evaluated()
+    axis = mathutils.Vector(core._transform(m, 1.0, (1.0, 0.0, 0.0))).normalized()
+    head_co = arm.data.bones["jaw"].head_local  # armature space
+    rot = (mathutils.Matrix.Translation(head_co) @ mathutils.Matrix.Rotation(math.radians(deg), 4, axis)
+           @ mathutils.Matrix.Translation(-head_co))
+    pb.matrix = rot @ pb.matrix
+    context.view_layer.update()
+    posed, n1 = evaluated()
+    pb.matrix_basis = mathutils.Matrix.Identity(4)
+    context.view_layer.update()
+
+    lips = [i for i in head if part.data[i].value in (PART_UPPER_LIP, PART_LOWER_LIP, PART_CORNER)]
+    lx = max(abs(rest[i][0]) for i in lips) + 2.0
+    ly0, ly1 = min(rest[i][1] for i in lips) - 3.0, max(rest[i][1] for i in lips) + 3.0
+    lz = min(rest[i][2] for i in lips)
+
+    import face_core
+    z0 = lz - face_core.MOUTH_BAG_DEPTH_MM - 2.0
+
+    def in_box(p):
+        return abs(p[0]) <= lx and ly0 <= p[1] <= ly1 and p[2] >= z0
+
+    head_set = set(head)
+    flips = 0
+    for fi, poly in enumerate(me.polygons):
+        vs = list(poly.vertices)
+        if not all(v in head_set for v in vs) or any(in_box(rest[v]) for v in vs):
+            continue
+        if sum(a * b for a, b in zip(n0[fi], n1[fi])) < 0.0:
+            flips += 1
+    ment = min(head, key=lambda i: math.dist(rest[i], lm["menton"]))
+    up = [i for i in head if part.data[i].value == PART_UPPER_LIP]
+    up_mid = min(up, key=lambda i: abs(rest[i][0]))
+    lo = [i for i in head if part.data[i].value == PART_LOWER_LIP]
+    lo_mid = min(lo, key=lambda i: abs(rest[i][0]))
+    report["jaw_pose"] = {
+        "deg": deg,
+        "menton_moved_mm": math.dist(rest[ment], posed[ment]),
+        "upper_lip_middle_moved_mm": math.dist(rest[up_mid], posed[up_mid]),
+        "lower_lip_middle_moved_mm": math.dist(rest[lo_mid], posed[lo_mid]),
+        "head_faces_turned_outside_mouth": flips,
+        "mouth_box": [lx, ly0, ly1, z0],
+    }

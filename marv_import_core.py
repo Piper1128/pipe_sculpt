@@ -56,6 +56,8 @@ UNIT_SCALE = {"mm": 0.001, "m": 1.0}
 # inverse of validator_core.PIPESCULPT_TO_UNITY; toes are optional in Unity.
 UNITY_TO_PIPESCULPT = {u: p for p, u in validator_core.PIPESCULPT_TO_UNITY.items()}
 UNITY_TO_PIPESCULPT.update({"LeftToes": "toes.L", "RightToes": "toes.R"})
+# Unity's optional face bones (Marv's marv.face/1 'joints', lab H077 there).
+UNITY_TO_PIPESCULPT.update({"Jaw": "jaw", "LeftEye": "eye.L", "RightEye": "eye.R"})
 # Unity's optional finger bones (Marv's `fingers`, lab H068 there): per hand
 # Thumb/Index/Middle/Ring/Little x Proximal/Intermediate/Distal, onto the
 # starter rig's names (rigging._finger_bone_name): thumb_01.L ... pinky_03.R.

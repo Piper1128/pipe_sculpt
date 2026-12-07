@@ -127,6 +127,9 @@ DEFORM_BONE_NAMES: tuple[str, ...] = (
     # tags keep pointing at the right bone. 'chest' is the spine→chest split
     # for HUMANOID + MECH (Unity Chest).
     "chest",
+    # Appended LAST for the same reason: Unity's LeftEye / RightEye (Marv's face,
+    # marv.face/1 'joints', Marv lab H077).
+    "eye.L", "eye.R",
 )
 BONE_NAME_TO_INDEX = {n: i for i, n in enumerate(DEFORM_BONE_NAMES)}
 

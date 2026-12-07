@@ -1073,10 +1073,19 @@ def build_head(face, *, fit=True, anchors=True, widen=True, swap_targets=None, n
     return m, report
 
 
+OBJ_TAGS = ("lip_line", "eye_hole_left", "eye_hole_right", "nose")
+
+
 def write_obj(m, path, groups=None):
-    """Plain OBJ, one 'o', quads as written; Marv's frame (mm, +y up, +z forward)."""
+    """Plain OBJ, one 'o', quads as written; Marv's frame (mm, +y up, +z forward).
+    The loops and regions tools/marv_face.py weights by (Marv lab H077) go in comment
+    lines, '# tag <name> <1-based vertex ids>', which other readers skip."""
     with open(path, "w", encoding="utf-8", newline="\n") as fh:
         fh.write("o Head\n")
+        for name in OBJ_TAGS:
+            if name in m.tags:
+                ids = _loop_now(m, m.tags[name]) if name != "nose" else m.tags[name]
+                fh.write("# tag %s %s\n" % (name, " ".join(str(v + 1) for v in ids)))
         for p in m.verts:
             fh.write("v %.6f %.6f %.6f\n" % tuple(p))
         for f in m.faces:
