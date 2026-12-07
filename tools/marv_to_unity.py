@@ -88,6 +88,8 @@ def _args():
     # builds that Left shape with the Right side's sign (the mirror's control).
     p.add_argument("--face-no-shapes", action="store_true")
     p.add_argument("--face-shapes-sabotage-mirror", default=None)
+    # Marv lab H082's control: split by the heaviest bone alone, the shapes' faces too
+    p.add_argument("--split-by-bone-only", action="store_true")
     return p.parse_args(argv)
 
 
@@ -316,7 +318,7 @@ def _run(args, report):
 
     exported = [mesh]
     if args.split_viewmodel:
-        exported = _split_viewmodel(bpy, mesh, report)
+        exported = _split_viewmodel(bpy, mesh, report, by_bone_only=args.split_by_bone_only)
         if exported is None:
             return 1
         bpy.ops.object.select_all(action='DESELECT')
@@ -359,7 +361,7 @@ def _run(args, report):
     return 0 if ok else 1
 
 
-def _split_viewmodel(bpy, mesh, report):
+def _split_viewmodel(bpy, mesh, report, by_bone_only=False):
     """Split the rigged mesh into _Arms, _Head and _Body copies by viewmodel_core."""
     import bmesh
     sys.path.insert(0, _ADDON_ROOT)
@@ -367,7 +369,15 @@ def _split_viewmodel(bpy, mesh, report):
     names = {g.index: g.name for g in mesh.vertex_groups}
     weights = [{names[g.group]: g.weight for g in v.groups} for v in mesh.data.vertices]
     faces = [tuple(p.vertices) for p in mesh.data.polygons]
-    parts = vc.split_faces(faces, weights)
+    moved = set()
+    sk = mesh.data.shape_keys
+    if sk is not None and not by_bone_only:
+        # Marv lab H082: the faces a shape key moves stay together in the head
+        for kb in sk.key_blocks[1:]:
+            ref = kb.relative_key
+            moved |= {i for i, (a, b) in enumerate(zip(kb.data, ref.data)) if (a.co - b.co).length > 0.0}
+    parts = vc.split_faces(faces, weights, head_vertices=moved)
+    report["viewmodel_split_shape_vertices"] = len(moved)
     report["viewmodel_split"] = {k: len(v) for k, v in parts.items()}
     if not parts[vc.BODY] or not parts[vc.ARMS]:
         report["notes"].append("viewmodel split left the arms or the body empty")

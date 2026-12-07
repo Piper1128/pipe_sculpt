@@ -66,9 +66,17 @@ def face_part(vertex_weights: Iterable[Dict[str, float]]) -> str:
 
 
 def split_faces(faces: Sequence[Sequence[int]],
-                weights: Sequence[Dict[str, float]]) -> Dict[str, List[int]]:
-    """Face indices per part: {"Arms": [...], "Head": [...], "Body": [...]}."""
+                weights: Sequence[Dict[str, float]],
+                head_vertices=None) -> Dict[str, List[int]]:
+    """Face indices per part: {"Arms": [...], "Head": [...], "Body": [...]}.
+
+    head_vertices: vertices a shape key moves (Marv lab H082); every face with one of them
+    goes to the head, so the shapes live on one mesh and no vertex on a seam moves."""
+    hv = set(head_vertices or ())
     out: Dict[str, List[int]] = {ARMS: [], HEAD: [], BODY: []}
     for i, f in enumerate(faces):
-        out[face_part(weights[v] for v in f)].append(i)
+        if hv and any(v in hv for v in f):
+            out[HEAD].append(i)
+        else:
+            out[face_part(weights[v] for v in f)].append(i)
     return out
