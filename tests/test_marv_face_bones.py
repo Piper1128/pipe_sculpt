@@ -112,3 +112,18 @@ def test_jaw_weights_fix_one_only_on_the_chin():
     assert w_old[mid] == 1.0
     assert 0.0 < w_new[mid] < 1.0
     assert w_new[13] == 1.0                     # z 80 >= chin_z: the chin, fixed 1
+
+
+def test_jaw_weights_take_the_menton_a_hair_behind_its_landmark():
+    """Marv lab H085: the menton vertex, fitted to the landmark and stored in float32, may lie
+    a hair behind chin_z; it is still the chin's, fixed 1. With no margin (H084) it was not."""
+    jaw, corner, throat_z, chin_z = (0.0, 0.0, 10.0), (0.0, -50.0, 90.0), 40.0, 74.0
+    pm = [(0.0, -110.0, 41.0 + 3.0 * k) for k in range(11)] + [(0.0, -110.0, chin_z - 1e-5)]
+    nb = [[j for j in (i - 1, i + 1) if 0 <= j < len(pm)] for i in range(len(pm))]
+    parts = [0] * len(pm)
+    pm += [(0.0, -45.0, 92.0), (0.0, -55.0, 91.0)]
+    parts += [mf.PART_UPPER_LIP, mf.PART_LOWER_LIP]
+    nb += [[], []]
+    head = list(range(len(pm)))
+    w, _, _ = mf.jaw_weights(pm, parts, head, nb, jaw, corner, throat_z, chin_z=chin_z)
+    assert w[11] == 1.0

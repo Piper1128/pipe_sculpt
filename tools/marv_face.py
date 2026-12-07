@@ -226,6 +226,8 @@ def join_face(context, body, verts, faces, neck, end_y, joints_doc, core, band_m
 JAW_BAND_MM = 4.0        # assumed: the jaw's weight goes 1 -> 0 across this either side
 JAW_FADE_MM = 8.0        # assumed: and fades out over this behind the jaw joint, above the throat
 JAW_FREE_MM = 15.0       # assumed (H080): the jaw's weights are solved within this of the plane
+CHIN_TOL_MM = 0.01       # H085: the chin's 1 reaches this far behind the menton's z: the menton
+                         # vertex is fitted to the landmark and stored in float32 (as INDEX_ATTR's 0.01)
 EYEBALL_N = 6            # the eyeball's cube-sphere resolution (6 x 6 quads per side)
 
 
@@ -421,7 +423,7 @@ def jaw_weights(pm, parts, head, nb, jaw, corner, throat_z, free_mm=JAW_FREE_MM,
                 or p[2] <= jaw[2] - JAW_FADE_MM:
             fixed[i] = 0.0
         elif pv == PART_LOWER_LIP or (d <= -free_mm and plane_w[i] == 1.0
-                                      and (chin_z is None or p[2] >= chin_z)):
+                                      and (chin_z is None or p[2] >= chin_z - CHIN_TOL_MM)):
             fixed[i] = 1.0
     free = [i for i in head if i not in fixed]
     if free_mm > 0.0 and free:
