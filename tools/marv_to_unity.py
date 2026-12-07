@@ -74,7 +74,8 @@ def _args():
     p.add_argument("--face", default="")
     p.add_argument("--face-obj", default="")
     p.add_argument("--face-band", type=float, default=8.0)
-    p.add_argument("--face-at-junction", action="store_true")  # H073's control only
+    p.add_argument("--face-at-junction", action="store_true")  # H073/H074's control only
+    p.add_argument("--face-fixed-cut", action="store_true")    # H075's control only
     return p.parse_args(argv)
 
 
@@ -217,7 +218,8 @@ def _run(args, report):
         try:
             marv_face.join_face(bpy.context, mesh, verts, faces, face_doc["neck"],
                                 face_core.neck_end_y(face_doc), doc, core, args.face_band, report,
-                                at_junction=args.face_at_junction)
+                                at_junction=args.face_at_junction,
+                                fixed_cut=args.face_fixed_cut)
         except Exception as e:  # noqa: BLE001 -- the report carries it
             report["notes"].append(f"join_face: {e!r}")
             return 1

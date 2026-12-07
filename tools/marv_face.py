@@ -51,11 +51,38 @@ def read_head(obj_text, joints_doc, core):
     return verts, faces
 
 
+SLAB_MM = 3.0        # assumed: the body's vertices within this of a level are its ring there
+ON_NECK_MM = 0.5     # assumed: a level is the neck's when every such vertex is this close
+RING_GAP_MM = 8.0    # assumed: the bridge's rings about this far apart
+
+
+def neck_radius(neck, y):
+    b, t = neck["bottom"], neck["top"]
+    return b["r"] + (y - b["y"]) / (t["y"] - b["y"]) * (t["r"] - b["r"])
+
+
+def find_cut(points, neck, end_y, band_mm):
+    """The highest level y <= end_y - band_mm (1 mm steps, down to the frustum's bottom +
+    SLAB_MM) where every point (Marv's frame, mm) within SLAB_MM of y lies within ON_NECK_MM
+    of Marv's frustum. The retopo rounds the corner under the jaw (H074: 7.5 mm for the
+    man, 15 mm under the end), so the cut is found on the body, not assumed (H075)."""
+    y = end_y - band_mm
+    floor = neck["bottom"]["y"] + SLAB_MM
+    while y >= floor:
+        slab = [p for p in points if abs(p[1] - y) <= SLAB_MM]
+        if slab and max(abs((p[0] ** 2 + p[2] ** 2) ** 0.5 - neck_radius(neck, p[1]))
+                        for p in slab) <= ON_NECK_MM:
+            return y
+        y -= 1.0
+    raise RuntimeError("no level under the head's neck where the body is Marv's neck")
+
+
 def join_face(context, body, verts, faces, neck, end_y, joints_doc, core, band_mm, report,
-              at_junction=False):
+              at_junction=False, fixed_cut=False):
     """Replace the body's head by the head (verts, faces in Blender's frame), whose own
-    neck ends in a level ring at end_y (Marv mm). band_mm: how far under it the body is cut.
-    at_junction: the control, the first version's cut at the tilted junction plane."""
+    neck ends in a level ring at end_y (Marv mm). The body is cut at find_cut's level, at
+    least band_mm under it (fixed_cut: exactly band_mm, H074's cut, the control of H075).
+    at_junction: the control of H073/H074, the first version's cut at the junction plane."""
     import bmesh
     import bpy
     from mathutils import Vector
@@ -65,7 +92,16 @@ def join_face(context, body, verts, faces, neck, end_y, joints_doc, core, band_m
     p0, n0 = junction_plane(neck) if at_junction else ((0.0, end_y, 0.0), (0.0, 1.0, 0.0))
     co = Vector(core._transform(m, s, p0))
     no = Vector(core._transform(m, 1.0, n0)).normalized()
-    cut_co = co - no * (band_mm * s)
+    drop = band_mm
+    if not at_junction and not fixed_cut:
+        # Marv's frame from Blender's: m is a signed axis permutation, its inverse m^T
+        def to_marv(v):
+            return tuple(sum(m[i][k] * v[i] for i in range(3)) / s for k in range(3))
+        r_top = max(neck["bottom"]["r"], neck["top"]["r"]) + 40.0
+        pts = [p for p in (to_marv(v.co) for v in body.data.vertices)
+               if (p[0] ** 2 + p[2] ** 2) ** 0.5 < r_top and p[1] < end_y]
+        drop = end_y - find_cut(pts, neck, end_y, band_mm)
+    cut_co = co - no * (drop * s)
     axis_lo = Vector(core._transform(m, s, (0.0, neck["bottom"]["y"], 0.0)))
     axis_hi = Vector(core._transform(m, s, (0.0, neck["top"]["y"] + 400.0, 0.0)))
     axis = (axis_hi - axis_lo).normalized()
@@ -144,8 +180,9 @@ def join_face(context, body, verts, faces, neck, end_y, joints_doc, core, band_m
     bm.free()
     bpy.ops.object.mode_set(mode='EDIT')
     bpy.ops.mesh.select_mode(type='EDGE')
+    cuts = 0 if at_junction else max(0, int(round(drop / RING_GAP_MM)) - 1)
     try:
-        bpy.ops.mesh.bridge_edge_loops()
+        bpy.ops.mesh.bridge_edge_loops(number_cuts=cuts)
     finally:
         bpy.ops.object.mode_set(mode='OBJECT')
     bm = bmesh.new()
@@ -169,5 +206,6 @@ def join_face(context, body, verts, faces, neck, end_y, joints_doc, core, band_m
     report["face"] = {"head_verts": len(verts), "head_faces": len(faces),
                       "body_faces_removed": removed, "body_ring_edges": len(bmesh_ring),
                       "head_ring_edges": len(head_ring), "boundary_edges_after": borders,
+                      "cut_below_end_mm": drop, "bridge_cuts": cuts,
                       "bridge_faces": len(tilt),
                       "bridge_max_tilt_deg": max(tilt) if tilt else None}
