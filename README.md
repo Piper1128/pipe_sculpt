@@ -305,6 +305,12 @@ head length, on (46)'s plane), the cage is put on that cranium instead of the el
 (46) is measured on its plane; the squaring then needs n 2.34 (male) / 2.74 (female) and
 moves the skull at most 4.6 / 8.3 mm, against n 3.47 / 4.10 and 13.3 / 15.6 mm with
 `--no-cranium`. The ears' tops, on that plane, end 0.8 / 1.2 mm off Marv's landmarks.
+Given marv.face/1's `joints` (Marv lab H077), `--face` also adds `jaw`, `eye.L` and `eye.R`
+(appended last to the deform list), an eyeball per eye, and jaw weights under the plane
+through the jaw joints and the mouth's corners (Heat alone gives the whole head to the
+jaw). Measured: the jaw opens the lower lip 30-33 mm at 20 degrees and leaves the upper lip
+still; the eyeballs stop 7 mm short of the eye holes' rims and 24 / 34 faces turn over
+outside the mouth (open). `--face-jaw-check DEG` measures the posed mesh.
 Not yet: Jaw and eye bones, blendshapes. Nose, mouth and eye depth have no ANSUR II dimension; their sizes are assumed.
 
 Marv's example files (`joints-male.json`, `joints-female.json`, marv 703fd3f; up +Y,
