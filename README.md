@@ -332,6 +332,12 @@ cheekPuff in `_Body`, and jawOpen folds 74 / 78 faces under the jaw. Marv lab H0
 (`--split-by-bone-only` keeps the old rule), so `_Arms` and `_Body` move under no key. The Unity export now
 triangulates through the FBX exporter when a mesh has shape keys: its Triangulate
 modifier dropped them.
+Marv lab H083: marv.face/1's neck can recede at the front (`face ... throat`, each end's
+`cz`, `a`, `b`): `face_core.neck_section`, `neck_angle`, `neck_point` and `neck_offset` read
+it, and the head's opening, its neck run and `marv_face.find_cut` follow it (a round neck
+gives the old geometry to the OBJ's last digit). Refuted for the jaw: jawOpen turns 100 / 98
+faces (from 74 / 78), while the old round neck made the male head pass through itself at
+rest (220 triangle pairs at the throat) and the new one does not.
 Nose, mouth and eye depth and every blendshape's size have no ANSUR II dimension; they are assumed.
 
 Marv's example files (`joints-male.json`, `joints-female.json`, marv 703fd3f; up +Y,
