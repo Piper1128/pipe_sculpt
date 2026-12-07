@@ -311,6 +311,10 @@ through the jaw joints and the mouth's corners (Heat alone gives the whole head 
 jaw). Measured: the jaw opens the lower lip 30-33 mm at 20 degrees and leaves the upper lip
 still; the eyeballs stop 7 mm short of the eye holes' rims and 24 / 34 faces turn over
 outside the mouth (open). `--face-jaw-check DEG` measures the posed mesh.
+Marv lab H078: the eye holes' rims are laid onto the eyeballs (0.5 mm gap, `--no-lids`
+skips it) and the jaw's weights smoothed 30 passes (`--face-jaw-smooth N`): the rims sit
+0.5 mm off the eyeballs with no head vertex inside, the turned faces fall to 10 / 6, the
+chin's jaw weight drops to 0.76 / 0.83 and the pupils move 1.6-1.8 mm (open).
 Not yet: Jaw and eye bones, blendshapes. Nose, mouth and eye depth have no ANSUR II dimension; their sizes are assumed.
 
 Marv's example files (`joints-male.json`, `joints-female.json`, marv 703fd3f; up +Y,
