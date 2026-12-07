@@ -27,6 +27,8 @@ PART_ATTR = "marv_face_part"  # H077: which part of the face a vertex is (PART_*
 PART_UPPER_LIP, PART_LOWER_LIP, PART_CORNER, PART_NOSE = 1, 2, 3, 4
 PART_EYE_HOLE = {"left": 5, "right": 6}
 PART_EYEBALL = {"left": 7, "right": 8}
+PART_TONGUE = 9          # H081: the tongue, in the mouth bag, all the jaw's
+INDEX_ATTR = "marv_face_index"  # H081: 1 + the vertex's index in the head OBJ (then the tongue); 0 = none
 EYE_BONE = {"left": "eye.L", "right": "eye.R"}   # Marv's left (x < 0) is Blender's +X
 UNITY_EYE = {"left": "LeftEye", "right": "RightEye"}
 
@@ -121,6 +123,9 @@ def join_face(context, body, verts, faces, neck, end_y, joints_doc, core, band_m
     mark = head.data.attributes.new(name=FACE_ATTR, type='INT', domain='POINT')
     for i in range(len(head.data.vertices)):
         mark.data[i].value = 1
+    ix = head.data.attributes.new(name=INDEX_ATTR, type='INT', domain='POINT')
+    for i in range(len(head.data.vertices)):
+        ix.data[i].value = i + 1
     if parts is not None:
         pa = head.data.attributes.new(name=PART_ATTR, type='INT', domain='POINT')
         for i, v in enumerate(parts):
@@ -400,6 +405,33 @@ def solve_harmonic(fixed, free, nb, tol=1e-6, max_sweeps=5000):
     return w, max_sweeps
 
 
+def jaw_weights(pm, parts, head, nb, jaw, corner, throat_z, free_mm=JAW_FREE_MM):
+    """The jaw's weight per head vertex (Marv's frame), H080: fixed where the answer is
+    known (the plane rule in the mouth's box and at the corners, 0 on the upper lip, the
+    nose, free_mm over the plane, at the throat and behind the joint; 1 on the lower lip
+    and free_mm under the plane), solved harmonically between; free_mm 0 keeps H077's
+    plane rule. Returns ({vertex: weight}, free vertices, sweeps)."""
+    plane_w = {i: jaw_weight(pm[i], jaw, corner, throat_z) for i in head}
+    lips = [pm[i] for i in head if parts[i] in (PART_UPPER_LIP, PART_LOWER_LIP, PART_CORNER)]
+    in_mouth = mouth_box(lips)
+    fixed = {}
+    for i in head:
+        pv, p = parts[i], pm[i]
+        d = jaw_plane_d(p, jaw, corner)
+        if pv == PART_CORNER or in_mouth(p):
+            fixed[i] = plane_w[i]
+        elif pv in (PART_UPPER_LIP, PART_NOSE) or d >= free_mm or p[2] <= throat_z \
+                or p[2] <= jaw[2] - JAW_FADE_MM:
+            fixed[i] = 0.0
+        elif pv == PART_LOWER_LIP or (d <= -free_mm and plane_w[i] == 1.0):
+            fixed[i] = 1.0
+    free = [i for i in head if i not in fixed]
+    if free_mm > 0.0 and free:
+        w, sweeps = solve_harmonic(fixed, free, nb)
+        return w, free, sweeps
+    return plane_w, [], 0
+
+
 def weight_face(mesh, face_doc, joints_doc, core, report, heat_only=False, free_mm=JAW_FREE_MM):
     """After Generate Rig (Heat): the jaw's weights on the head's vertices from jaw_weight,
     the other bones' scaled by 1 minus it; one eyeball per eye joined to the mesh, every
@@ -434,32 +466,13 @@ def weight_face(mesh, face_doc, joints_doc, core, report, heat_only=False, free_
             raise RuntimeError(f"no vertex group {g} (add_face_bones before Generate Rig)")
     gname = {g.index: g.name for g in mesh.vertex_groups}
     eye_groups = set(EYE_BONE.values())
-    plane_w = {i: jaw_weight(pm[i], jaw, corner, throat_z) for i in head}
-    lips = [pm[i] for i in head if part.data[i].value in (PART_UPPER_LIP, PART_LOWER_LIP, PART_CORNER)]
-    in_mouth = mouth_box(lips)
-    # H080: fixed where the answer is known, solved between; free_mm 0 keeps H077's plane rule
-    fixed = {}
-    for i in head:
-        pv, p = part.data[i].value, pm[i]
-        d = jaw_plane_d(p, jaw, corner)
-        if pv == PART_CORNER or in_mouth(p):
-            fixed[i] = plane_w[i]
-        elif pv in (PART_UPPER_LIP, PART_NOSE) or d >= free_mm or p[2] <= throat_z \
-                or p[2] <= jaw[2] - JAW_FADE_MM:
-            fixed[i] = 0.0
-        elif pv == PART_LOWER_LIP or (d <= -free_mm and plane_w[i] == 1.0):
-            fixed[i] = 1.0
-    free = [i for i in head if i not in fixed]
-    sweeps = 0
-    if free_mm > 0.0 and free:
-        nb = [[] for _ in me.vertices]
-        for e in me.edges:
-            a, b = e.vertices
-            nb[a].append(b)
-            nb[b].append(a)
-        jaw_w, sweeps = solve_harmonic(fixed, free, nb)
-    else:
-        jaw_w = plane_w
+    nb = [[] for _ in me.vertices]
+    for e in me.edges:
+        a, b = e.vertices
+        nb[a].append(b)
+        nb[b].append(a)
+    jaw_w, free, sweeps = jaw_weights(pm, [part.data[i].value for i in range(len(pm))], head, nb,
+                                      jaw, corner, throat_z, free_mm)
     for i in head if not heat_only else []:
         w = jaw_w[i]
         old = {gname[g.group]: g.weight for g in me.vertices[i].groups
@@ -506,8 +519,13 @@ def weight_face(mesh, face_doc, joints_doc, core, report, heat_only=False, free_
         for g in mesh.vertex_groups:
             g.remove(vs)
         mesh.vertex_groups[EYE_BONE[side]].add(vs, 1.0, 'REPLACE')
+    tongue = [i for i in range(len(me.vertices)) if part.data[i].value == PART_TONGUE]
+    if tongue:
+        for g in mesh.vertex_groups:
+            g.remove(tongue)
+        mesh.vertex_groups["jaw"].add(tongue, 1.0, 'REPLACE')
     n0 = len(me.vertices)
-    eyeball_set = {i for vs in added.values() for i in vs}
+    eyeball_set = {i for vs in added.values() for i in vs} | set(tongue)
 
     # the report: what H077 (3) and (4) read
     gname = {g.index: g.name for g in mesh.vertex_groups}
@@ -537,7 +555,7 @@ def weight_face(mesh, face_doc, joints_doc, core, report, heat_only=False, free_
     report["face_weights"] = {
         "heat_only": heat_only,
         "free_mm": free_mm,
-        "free_vertices": len(free) if free_mm > 0.0 else 0,
+        "free_vertices": len(free),
         "sweeps": sweeps,
         "jaw_lower_lip_middle_min": min(wt(i, "jaw") for i in lo_mid) if lo_mid else None,
         "jaw_upper_lip_middle_max": max(wt(i, "jaw") for i in up_mid) if up_mid else None,
@@ -619,8 +637,164 @@ def pose_jaw_check(context, mesh, face_doc, joints_doc, core, deg, report):
     report["jaw_pose"] = {
         "deg": deg,
         "menton_moved_mm": math.dist(rest[ment], posed[ment]),
+        # Marv's frame, so the sign says which way the jaw turned (down: opens)
+        "menton_move_marv": [posed[ment][k] - rest[ment][k] for k in range(3)],
         "upper_lip_middle_moved_mm": math.dist(rest[up_mid], posed[up_mid]),
         "lower_lip_middle_moved_mm": math.dist(rest[lo_mid], posed[lo_mid]),
         "head_faces_turned_outside_mouth": flips,
         "turned": turned,
     }
+
+
+# --------------------------------------------------------------- the ARKit 52 shapes (H081)
+
+def add_tongue(mesh, tongue_verts, tongue_faces, n_head, joints_doc, core, report):
+    """The tongue (face_shapes_core.tongue, Marv's frame) as an island of the mesh, marked
+    PART_TONGUE, its INDEX_ATTR continuing the head's (n_head + 1 ...)."""
+    import bmesh
+
+    parsed = core.parse_joints(joints_doc)
+    m, s = parsed["matrix"], parsed["scale"]
+    me = mesh.data
+    if me.attributes.get(INDEX_ATTR) is None:
+        raise RuntimeError(f"the mesh has no '{INDEX_ATTR}' (join_face marks it)")
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    lp = bm.verts.layers.int.get(PART_ATTR)
+    li = bm.verts.layers.int.get(INDEX_ATTR)
+    new = [bm.verts.new(core._transform(m, s, tuple(p))) for p in tongue_verts]
+    for k, v in enumerate(new):
+        v[lp] = PART_TONGUE
+        v[li] = n_head + k + 1
+    for f in tongue_faces:
+        bm.faces.new([new[k] for k in f])
+    bm.to_mesh(me)
+    bm.free()
+    report.setdefault("face_shapes", {})["tongue_vertices"] = len(new)
+
+
+def add_shapes(mesh, verts, faces, parts, face_doc, joints_doc, core, shapes_core, report,
+               sabotage_mirror=None):
+    """The ARKit 52 as shape keys on the mesh. verts, faces, parts: the head OBJ's (Marv's
+    frame, doubles) followed by the tongue's; the jaw's weights are read from the mesh
+    (weight_face), through INDEX_ATTR. Also measures H081 (2)-(5) on the keys as stored."""
+    parsed = core.parse_joints(joints_doc)
+    m, s = parsed["matrix"], parsed["scale"]
+
+    def to_marv(v):
+        return tuple(sum(m[i][k] * v[i] for i in range(3)) / s for k in range(3))
+
+    me = mesh.data
+    ix = me.attributes.get(INDEX_ATTR)
+    if ix is None:
+        raise RuntimeError(f"the mesh has no '{INDEX_ATTR}'")
+    # an index is taken only where the vertex still stands where the OBJ put it: a bridge's
+    # new vertices may carry an interpolated index
+    to_mesh, stray = {}, 0
+    for i in range(len(me.vertices)):
+        k = ix.data[i].value
+        if 0 < k <= len(verts) and math.dist(to_marv(me.vertices[i].co), verts[k - 1]) < 0.01:
+            if k - 1 in to_mesh:
+                raise RuntimeError(f"two vertices carry the index {k}")
+            to_mesh[k - 1] = i
+        elif k > 0:
+            stray += 1
+    if len(to_mesh) != len(verts):
+        raise RuntimeError(f"{len(to_mesh)} vertices carry an index, {len(verts)} expected ({stray} stray)")
+    report.setdefault("face_shapes", {})["stray_index_vertices"] = stray
+    gj = mesh.vertex_groups["jaw"].index
+    jaw_w = []
+    for k in range(len(verts)):
+        v = me.vertices[to_mesh[k]]
+        jaw_w.append(sum(g.weight for g in v.groups if g.group == gj))
+    sh = shapes_core.shapes(verts, faces, parts, jaw_w, face_doc, sabotage_mirror=sabotage_mirror)
+    mmap = shapes_core.mirror_map(verts)
+    mirror = shapes_core.mirror_error(sh, mmap)
+
+    basis = mesh.shape_key_add(name="Basis", from_mix=False)
+    for name in shapes_core.ARKIT_52:
+        key = mesh.shape_key_add(name=name, from_mix=False)
+        for k, d in sh[name].items():
+            i = to_mesh[k]
+            dv = core._transform(m, s, d)
+            co = basis.data[i].co
+            key.data[i].co = (co[0] + dv[0], co[1] + dv[1], co[2] + dv[2])
+    me.shape_keys.use_relative = True
+
+    # H081 (2)-(5), on the keys as stored (float32, Blender's frame read back to Marv's)
+    rest = [to_marv(basis.data[i].co) for i in range(len(me.vertices))]
+    keys = me.shape_keys.key_blocks
+
+    def posed(*ws):
+        out = [list(p) for p in rest]
+        for name, w in ws:
+            kb = keys[name]
+            for k in sh[name]:
+                i = to_mesh[k]
+                q = to_marv(kb.data[i].co)
+                for a in range(3):
+                    out[i][a] += w * (q[a] - rest[i][a])
+        return out
+
+    head_set = {i for i in range(len(me.vertices)) if me.attributes[FACE_ATTR].data[i].value}
+    part = me.attributes[PART_ATTR]
+    polys = [list(p.vertices) for p in me.polygons if all(v in head_set for v in p.vertices)]
+
+    def normals(X):
+        res = []
+        for f in polys:
+            nx = ny = nz = 0.0
+            for a in range(len(f)):
+                p, q = X[f[a]], X[f[(a + 1) % len(f)]]
+                nx += (p[1] - q[1]) * (p[2] + q[2])
+                ny += (p[2] - q[2]) * (p[0] + q[0])
+                nz += (p[0] - q[0]) * (p[1] + q[1])
+            res.append((nx, ny, nz))
+        return res
+
+    lips = [rest[i] for i in head_set if part.data[i].value in (PART_UPPER_LIP, PART_LOWER_LIP, PART_CORNER)]
+    in_box = mouth_box(lips)
+    outside = [fi for fi, f in enumerate(polys) if not any(in_box(rest[v]) for v in f)]
+    n0 = normals(rest)
+    moved, turned = {}, {}
+    for name in shapes_core.ARKIT_52:
+        X = posed((name, 1.0))
+        moved[name] = max((math.dist(X[to_mesh[k]], rest[to_mesh[k]]) for k in sh[name]), default=0.0)
+        n1 = normals(X)
+        t = [fi for fi in outside if sum(a * b for a, b in zip(n0[fi], n1[fi])) < 0.0]
+        if t:
+            turned[name] = [len(t)] + [[round(sum(rest[v][a] for v in polys[fi]) / len(polys[fi]), 1)
+                                        for a in range(3)] for fi in t[:6]]
+
+    F = shapes_core._Face(verts, faces, parts, jaw_w, face_doc)
+    blink = {}
+    for nm, sd in shapes_core.SIDES:
+        u, l = to_mesh[F.rim_middle(sd, True)], to_mesh[F.rim_middle(sd, False)]
+        for w in (1.0, 0.5):
+            X = posed(("eyeBlink" + nm, w))
+            blink[f"{nm}@{w}"] = math.dist(X[u], X[l])
+    U = to_mesh[min(F.upper, key=lambda k: abs(verts[k][0]))]
+    L = to_mesh[min(F.lower, key=lambda k: abs(verts[k][0]))]
+    lm = {x["name"]: x["at"] for x in face_doc["landmarks"]}
+    ment = to_mesh[min(range(len(verts)), key=lambda k: math.dist(verts[k], lm["menton"])
+                       if parts[k] != shapes_core.PART_TONGUE else math.inf)]
+    Xo = posed(("jawOpen", 1.0))
+    Xc = posed(("jawOpen", 1.0), ("mouthClose", 1.0))
+    Xt = posed(("tongueOut", 1.0))
+    tongue = [to_mesh[k] for k in F.tongue]
+    tip = max(tongue, key=lambda i: Xt[i][2]) if tongue else None
+    report.setdefault("face_shapes", {}).update({
+        "keys": [kb.name for kb in keys],
+        "mirror_error_mm": mirror,
+        "mirror_pairs": len(mmap),
+        "max_move_mm": moved,
+        "turned_outside_mouth": turned,
+        "blink_rim_middles_mm": blink,
+        "jaw_open_menton_mm": math.dist(Xo[ment], rest[ment]),
+        "jaw_open_menton_move": [Xo[ment][a] - rest[ment][a] for a in range(3)],
+        "lips_rest_mm": math.dist(rest[U], rest[L]),
+        "lips_open_close_mm": math.dist(Xc[U], Xc[L]),
+        "tongue_tip_z": Xt[tip][2] if tip is not None else None,
+        "lower_lip_middle_z": rest[L][2],
+        "sabotage_mirror": sabotage_mirror,
+    })

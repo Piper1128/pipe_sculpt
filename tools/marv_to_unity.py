@@ -83,6 +83,11 @@ def _args():
     p.add_argument("--face-heat-only", action="store_true")
     p.add_argument("--face-jaw-check", type=float, default=0.0)
     p.add_argument("--face-jaw-free", type=float, default=-1.0)  # mm; 0 is H077's weights (H080)
+    # The ARKit 52 as shape keys and a tongue (face_shapes_core; Marv lab H081).
+    # --face-no-shapes leaves both out (the control); --face-shapes-sabotage-mirror NAME
+    # builds that Left shape with the Right side's sign (the mirror's control).
+    p.add_argument("--face-no-shapes", action="store_true")
+    p.add_argument("--face-shapes-sabotage-mirror", default=None)
     return p.parse_args(argv)
 
 
@@ -206,6 +211,7 @@ def _run(args, report):
             report["notes"].append(f"join_hands: {e!r}")
             return 1
         bpy.context.view_layer.objects.active = mesh
+    shape_in = None
     if args.face:
         import json as _json
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -233,6 +239,14 @@ def _run(args, report):
             if "joints" in face_doc:
                 rigging = sys.modules[f"{_ADDON_NAME}.rigging"]
                 marv_face.add_face_bones(mesh, face_doc, doc, core, rigging.META_PROP, report)
+                if not args.face_no_shapes and parts is not None:
+                    sys.path.insert(0, _ADDON_ROOT)
+                    import face_shapes_core
+                    tv, tf = face_shapes_core.tongue(mv, parts, face_doc)
+                    marv_face.add_tongue(mesh, tv, tf, len(mv), doc, core, report)
+                    n_head = len(mv)
+                    shape_in = (list(mv) + list(tv), [list(f) for f in faces] + [[n_head + k for k in f] for f in tf],
+                                list(parts) + [face_shapes_core.PART_TONGUE] * len(tv))
         except Exception as e:  # noqa: BLE001 -- the report carries it
             report["notes"].append(f"join_face: {e!r}")
             return 1
@@ -269,6 +283,9 @@ def _run(args, report):
             if args.face_jaw_check:
                 marv_face.pose_jaw_check(bpy.context, mesh, face_doc, doc, core,
                                          args.face_jaw_check, report)
+            if not args.face_no_shapes and shape_in is not None:
+                marv_face.add_shapes(mesh, *shape_in, face_doc, doc, core, face_shapes_core, report,
+                                     sabotage_mirror=args.face_shapes_sabotage_mirror)
         except Exception as e:  # noqa: BLE001 -- the report carries it
             report["notes"].append(f"weight_face: {e!r}")
             return 1
@@ -315,14 +332,23 @@ def _run(args, report):
     deform = set(report["armature"]["deform"])
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.fbx(filepath=args.fbx)
-    fbx_bones, fbx_groups, fbx_meshes = set(), set(), {}
+    fbx_bones, fbx_groups, fbx_meshes, fbx_keys = set(), set(), {}, {}
     for ob in bpy.data.objects:
         if ob.type == 'ARMATURE':
             fbx_bones |= {b.name for b in ob.data.bones}
         elif ob.type == 'MESH':
             fbx_groups |= {g.name for g in ob.vertex_groups}
             fbx_meshes[ob.name] = {"verts": len(ob.data.vertices), "faces": len(ob.data.polygons)}
+            sk = ob.data.shape_keys
+            if sk is not None:
+                # per key: how many vertices it moves off its reference by more than 1e-4
+                moved = {}
+                for kb in sk.key_blocks[1:]:
+                    ref = kb.relative_key
+                    moved[kb.name] = sum(1 for a, b in zip(kb.data, ref.data) if (a.co - b.co).length > 1e-4)
+                fbx_keys[ob.name] = moved
     report["fbx"].update({
+        "shape_keys": fbx_keys,
         "bones": sorted(fbx_bones),
         "missing_deform_bones": sorted(deform - fbx_bones),
         "extra_bones": sorted(fbx_bones - deform),
