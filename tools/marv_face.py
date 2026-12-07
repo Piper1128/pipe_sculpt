@@ -225,8 +225,7 @@ def join_face(context, body, verts, faces, neck, end_y, joints_doc, core, band_m
 
 JAW_BAND_MM = 4.0        # assumed: the jaw's weight goes 1 -> 0 across this either side
 JAW_FADE_MM = 8.0        # assumed: and fades out over this behind the jaw joint, above the throat
-JAW_SMOOTH_PASSES = 100  # assumed (H079; 30 in H078): the jaw's weights smoothed this often, half way
-CHIN_HOLD_MM = 16.0      # assumed (H079): plane weight 1 this far in front of the throat is held
+JAW_FREE_MM = 15.0       # assumed (H080): the jaw's weights are solved within this of the plane
 EYEBALL_N = 6            # the eyeball's cube-sphere resolution (6 x 6 quads per side)
 
 
@@ -369,24 +368,39 @@ def mouth_box(points):
     return lambda p: abs(p[0]) <= lx and ly0 <= p[1] <= ly1 and p[2] >= z0
 
 
-def smooth_jaw(w, region, held, nb, passes=JAW_SMOOTH_PASSES, factor=0.5):
-    """w {vertex: jaw weight} on region; each pass every vertex not held moves factor of the
-    way to the mean of its region neighbours' weights."""
-    region_set = set(region)
-    for _ in range(passes):
-        new = dict(w)
-        for i in region:
-            if i in held:
+def jaw_plane_d(p, jaw, corner):
+    """Signed distance (mm, positive above) from the plane through the jaw joints' line
+    (along x through jaw) and the mouth's corners."""
+    dy, dz = corner[1] - jaw[1], corner[2] - jaw[2]
+    k = math.hypot(dy, dz)
+    ny, nz = -dz / k, dy / k
+    if ny < 0.0:
+        ny, nz = -ny, -nz
+    return (p[1] - jaw[1]) * ny + (p[2] - jaw[2]) * nz
+
+
+def solve_harmonic(fixed, free, nb, tol=1e-6, max_sweeps=5000):
+    """Gauss-Seidel: every free vertex the mean of its neighbours (fixed or free) until no
+    weight changes by tol. fixed {vertex: weight}; returns ({vertex: weight}, sweeps)."""
+    w = dict(fixed)
+    for i in free:
+        w[i] = 0.5
+    free_nb = {i: [j for j in nb[i] if j in w] for i in free}
+    for sweep in range(1, max_sweeps + 1):
+        change = 0.0
+        for i in free:
+            ns = free_nb[i]
+            if not ns:
                 continue
-            ns = [w[j] for j in nb[i] if j in region_set]
-            if ns:
-                new[i] = w[i] + factor * (sum(ns) / len(ns) - w[i])
-        w = new
-    return w
+            x = sum(w[j] for j in ns) / len(ns)
+            change = max(change, abs(x - w[i]))
+            w[i] = x
+        if change < tol:
+            return w, sweep
+    return w, max_sweeps
 
 
-def weight_face(mesh, face_doc, joints_doc, core, report, heat_only=False,
-                smooth_passes=JAW_SMOOTH_PASSES, hold_chin=True):
+def weight_face(mesh, face_doc, joints_doc, core, report, heat_only=False, free_mm=JAW_FREE_MM):
     """After Generate Rig (Heat): the jaw's weights on the head's vertices from jaw_weight,
     the other bones' scaled by 1 minus it; one eyeball per eye joined to the mesh, every
     vertex 100 % its eye bone; no other vertex keeps an eye weight. heat_only: the jaw's
@@ -423,15 +437,29 @@ def weight_face(mesh, face_doc, joints_doc, core, report, heat_only=False,
     plane_w = {i: jaw_weight(pm[i], jaw, corner, throat_z) for i in head}
     lips = [pm[i] for i in head if part.data[i].value in (PART_UPPER_LIP, PART_LOWER_LIP, PART_CORNER)]
     in_mouth = mouth_box(lips)
-    held = {i for i in head if part.data[i].value in (PART_UPPER_LIP, PART_LOWER_LIP, PART_CORNER)
-            or in_mouth(pm[i])
-            or (hold_chin and plane_w[i] == 1.0 and pm[i][2] >= throat_z + CHIN_HOLD_MM)}
-    nb = [[] for _ in me.vertices]
-    for e in me.edges:
-        a, b = e.vertices
-        nb[a].append(b)
-        nb[b].append(a)
-    jaw_w = smooth_jaw(plane_w, head, held, nb, passes=smooth_passes)
+    # H080: fixed where the answer is known, solved between; free_mm 0 keeps H077's plane rule
+    fixed = {}
+    for i in head:
+        pv, p = part.data[i].value, pm[i]
+        d = jaw_plane_d(p, jaw, corner)
+        if pv == PART_CORNER or in_mouth(p):
+            fixed[i] = plane_w[i]
+        elif pv in (PART_UPPER_LIP, PART_NOSE) or d >= free_mm or p[2] <= throat_z \
+                or p[2] <= jaw[2] - JAW_FADE_MM:
+            fixed[i] = 0.0
+        elif pv == PART_LOWER_LIP or (d <= -free_mm and plane_w[i] == 1.0):
+            fixed[i] = 1.0
+    free = [i for i in head if i not in fixed]
+    sweeps = 0
+    if free_mm > 0.0 and free:
+        nb = [[] for _ in me.vertices]
+        for e in me.edges:
+            a, b = e.vertices
+            nb[a].append(b)
+            nb[b].append(a)
+        jaw_w, sweeps = solve_harmonic(fixed, free, nb)
+    else:
+        jaw_w = plane_w
     for i in head if not heat_only else []:
         w = jaw_w[i]
         old = {gname[g.group]: g.weight for g in me.vertices[i].groups
@@ -508,9 +536,9 @@ def weight_face(mesh, face_doc, joints_doc, core, report, heat_only=False,
         hole_out[side] = max(math.dist(pm[i], c) - radius[side] for i in hole) if hole else None
     report["face_weights"] = {
         "heat_only": heat_only,
-        "smooth_passes": smooth_passes,
-        "hold_chin": hold_chin,
-        "held_vertices": len(held),
+        "free_mm": free_mm,
+        "free_vertices": len(free) if free_mm > 0.0 else 0,
+        "sweeps": sweeps,
         "jaw_lower_lip_middle_min": min(wt(i, "jaw") for i in lo_mid) if lo_mid else None,
         "jaw_upper_lip_middle_max": max(wt(i, "jaw") for i in up_mid) if up_mid else None,
         "jaw_menton_vertex": wt(ment, "jaw"),

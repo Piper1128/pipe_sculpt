@@ -72,13 +72,20 @@ def test_lids_lay_the_eye_holes_on_the_eyeballs():
                 assert off > 1.0 or inside > 0
 
 
-def test_smooth_jaw_spreads_the_step_and_keeps_the_held():
-    # a path 0..9: held 0 at vertex 0, 1 at vertex 9, a step between 4 and 5
+def test_solve_harmonic_spreads_the_step_between_the_fixed():
+    # a path 0..9: 0 fixed at vertex 0, 1 at vertex 9, the rest solved -> a straight ramp
     nb = [[j for j in (i - 1, i + 1) if 0 <= j < 10] for i in range(10)]
-    w = {i: (0.0 if i < 5 else 1.0) for i in range(10)}
-    s = mf.smooth_jaw(w, list(range(10)), {0, 9}, nb, passes=30)
-    assert s[0] == 0.0 and s[9] == 1.0
-    assert max(abs(s[i + 1] - s[i]) for i in range(9)) < 0.5
-    # the control: no pass leaves the step
-    s0 = mf.smooth_jaw(w, list(range(10)), {0, 9}, nb, passes=0)
-    assert max(abs(s0[i + 1] - s0[i]) for i in range(9)) == 1.0
+    w, sweeps = mf.solve_harmonic({0: 0.0, 9: 1.0}, list(range(1, 9)), nb, tol=1e-9)
+    assert w[0] == 0.0 and w[9] == 1.0 and sweeps < 5000
+    assert max(abs(w[i] - i / 9.0) for i in range(10)) < 1e-6
+    # the control: everything fixed (H077's step) keeps the step
+    step = {i: (0.0 if i < 5 else 1.0) for i in range(10)}
+    w0, _ = mf.solve_harmonic(step, [], nb)
+    assert max(abs(w0[i + 1] - w0[i]) for i in range(9)) == 1.0
+
+
+def test_jaw_plane_d_is_positive_above():
+    jaw, corner = (0.0, 0.0, 10.0), (0.0, -50.0, 90.0)
+    assert mf.jaw_plane_d((0.0, 0.0, 90.0), jaw, corner) > 0.0
+    assert mf.jaw_plane_d((0.0, -95.0, 76.0), jaw, corner) < 0.0
+    assert abs(mf.jaw_plane_d(corner, jaw, corner)) < 1e-12
