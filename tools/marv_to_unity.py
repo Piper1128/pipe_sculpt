@@ -82,6 +82,7 @@ def _args():
     # control); --face-jaw-check DEG turns the jaw and measures the posed mesh.
     p.add_argument("--face-heat-only", action="store_true")
     p.add_argument("--face-jaw-check", type=float, default=0.0)
+    p.add_argument("--face-jaw-smooth", type=int, default=-1)  # passes; 0 is H078's control
     return p.parse_args(argv)
 
 
@@ -262,7 +263,9 @@ def _run(args, report):
             return 1
     if args.face and "joints" in face_doc:
         try:
-            marv_face.weight_face(mesh, face_doc, doc, core, report, heat_only=args.face_heat_only)
+            smooth = {} if args.face_jaw_smooth < 0 else {"smooth_passes": args.face_jaw_smooth}
+            marv_face.weight_face(mesh, face_doc, doc, core, report, heat_only=args.face_heat_only,
+                                  **smooth)
             if args.face_jaw_check:
                 marv_face.pose_jaw_check(bpy.context, mesh, face_doc, doc, core,
                                          args.face_jaw_check, report)

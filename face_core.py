@@ -955,8 +955,72 @@ def submandibular_arc(m, lm, throat):
     return plane_section_length(m, tl, tr, throat, lambda p: p[2] > zt)
 
 
+LID_GAP_MM = 0.5     # assumed: the lid's rim stands this far off the eyeball (Marv lab H078)
+LID_RINGS = 3        # assumed: rings out from the rim that follow its move, 3/4 .. 1/4
+
+
+def _neighbours(m):
+    nb = [set() for _ in m.verts]
+    for f in m.faces:
+        for k in range(len(f)):
+            a, b = f[k], f[(k + 1) % len(f)]
+            nb[a].add(b)
+            nb[b].add(a)
+    return nb
+
+
+def apply_lids(m, face):
+    """Lay each eye hole onto its eyeball (marv.face/1 'joints' LeftEye / RightEye: the
+    centre, the radius to the pupil): the rim moved along the line to the centre onto the
+    sphere of radius + LID_GAP_MM, the next LID_RINGS rings by (LID_RINGS + 1 - k) /
+    (LID_RINGS + 1) of their nearest rim vertex's move, then every vertex still inside the
+    sphere out onto it. Returns {side: {...}} of what moved."""
+    joints = {j["name"]: j for j in face.get("joints", [])}
+    nb = _neighbours(m)
+    out = {}
+    for side, name in (("left", "LeftEye"), ("right", "RightEye")):
+        if name not in joints or "eye_hole_" + side not in m.tags:
+            continue
+        c = joints[name]["center"]
+        r = math.dist(c, joints[name]["tail"]) + LID_GAP_MM
+        rim = _loop_now(m, m.tags["eye_hole_" + side])
+        move = {}
+        for v in rim:
+            p = m.verts[v]
+            d = math.dist(p, c)
+            move[v] = [(c[k] + (p[k] - c[k]) * r / d) - p[k] for k in range(3)]
+        # rings out from the rim, each vertex taking its nearest earlier-ring vertex's move
+        ring, seen, step = list(rim), set(rim), {}
+        for k in range(1, LID_RINGS + 1):
+            nxt = []
+            for v in ring:
+                for w in nb[v]:
+                    if w not in seen:
+                        seen.add(w)
+                        nxt.append(w)
+                        src = min((u for u in nb[w] if u in move or u in step),
+                                  key=lambda u: math.dist(m.verts[u], m.verts[w]))
+                        base = move[src] if src in move else step[src][0]
+                        step[w] = (base, k)
+            ring = nxt
+        for v, mv in move.items():
+            m.verts[v] = [m.verts[v][k] + mv[k] for k in range(3)]
+        for w, (mv, k) in step.items():
+            f = (LID_RINGS + 1 - k) / (LID_RINGS + 1)
+            m.verts[w] = [m.verts[w][j] + f * mv[j] for j in range(3)]
+        pushed = 0
+        for i, p in enumerate(m.verts):
+            d = math.dist(p, c)
+            if 0.0 < d < r - 1e-9:
+                m.verts[i] = [c[k] + (p[k] - c[k]) * r / d for k in range(3)]
+                pushed += 1
+        out[side] = {"rim_moved_max_mm": max(math.sqrt(sum(x * x for x in mv)) for mv in move.values()),
+                     "ring_vertices": len(step), "pushed_out": pushed}
+    return out
+
+
 def build_head(face, *, fit=True, anchors=True, widen=True, swap_targets=None, neck=True,
-               neck_down=True, cranium=True):
+               neck_down=True, cranium=True, lids=True):
     """The head: cage, one Catmull-Clark pass, the landmark fit, the cranium squared to
     head circumference (46).
 
@@ -1052,6 +1116,12 @@ def build_head(face, *, fit=True, anchors=True, widen=True, swap_targets=None, n
                     "bitragion_submandibular_arc": target["bitragion_submandibular_arc"]},
     }
     report.update(extra)
+    if lids and "joints" in face:
+        before = face_normals(m)
+        report["lids"] = apply_lids(m, face)
+        report["flipped_faces_lids"] = flipped(before, face_normals(m))
+        lm2 = landmark_points(m)
+        report["landmark_error_after_lids_mm"] = {k: math.dist(lm2[k], tgt[k]) for k in FIT_NAMES + EAR_RIMS}
     if neck_doc is not None and neck_down:
         before = face_normals(m)
         n_faces = len(m.faces)

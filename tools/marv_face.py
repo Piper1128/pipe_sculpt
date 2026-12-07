@@ -225,6 +225,7 @@ def join_face(context, body, verts, faces, neck, end_y, joints_doc, core, band_m
 
 JAW_BAND_MM = 4.0        # assumed: the jaw's weight goes 1 -> 0 across this either side
 JAW_FADE_MM = 8.0        # assumed: and fades out over this behind the jaw joint, above the throat
+JAW_SMOOTH_PASSES = 30   # assumed (H078): the jaw's weights smoothed this often, half way
 EYEBALL_N = 6            # the eyeball's cube-sphere resolution (6 x 6 quads per side)
 
 
@@ -357,7 +358,34 @@ def eyeball(centre, radius, n=EYEBALL_N):
             [list(f) for f in m.faces])
 
 
-def weight_face(mesh, face_doc, joints_doc, core, report, heat_only=False):
+def mouth_box(points):
+    """The box round the lips and the mouth bag (Marv's frame): |x| within the lips + 2 mm,
+    y within the lips +- 3 mm, z from the lips' back less the bag's depth + 2 mm."""
+    import face_core
+    lx = max(abs(p[0]) for p in points) + 2.0
+    ly0, ly1 = min(p[1] for p in points) - 3.0, max(p[1] for p in points) + 3.0
+    z0 = min(p[2] for p in points) - face_core.MOUTH_BAG_DEPTH_MM - 2.0
+    return lambda p: abs(p[0]) <= lx and ly0 <= p[1] <= ly1 and p[2] >= z0
+
+
+def smooth_jaw(w, region, held, nb, passes=JAW_SMOOTH_PASSES, factor=0.5):
+    """w {vertex: jaw weight} on region; each pass every vertex not held moves factor of the
+    way to the mean of its region neighbours' weights."""
+    region_set = set(region)
+    for _ in range(passes):
+        new = dict(w)
+        for i in region:
+            if i in held:
+                continue
+            ns = [w[j] for j in nb[i] if j in region_set]
+            if ns:
+                new[i] = w[i] + factor * (sum(ns) / len(ns) - w[i])
+        w = new
+    return w
+
+
+def weight_face(mesh, face_doc, joints_doc, core, report, heat_only=False,
+                smooth_passes=JAW_SMOOTH_PASSES):
     """After Generate Rig (Heat): the jaw's weights on the head's vertices from jaw_weight,
     the other bones' scaled by 1 minus it; one eyeball per eye joined to the mesh, every
     vertex 100 % its eye bone; no other vertex keeps an eye weight. heat_only: the jaw's
@@ -391,8 +419,19 @@ def weight_face(mesh, face_doc, joints_doc, core, report, heat_only=False):
             raise RuntimeError(f"no vertex group {g} (add_face_bones before Generate Rig)")
     gname = {g.index: g.name for g in mesh.vertex_groups}
     eye_groups = set(EYE_BONE.values())
+    plane_w = {i: jaw_weight(pm[i], jaw, corner, throat_z) for i in head}
+    lips = [pm[i] for i in head if part.data[i].value in (PART_UPPER_LIP, PART_LOWER_LIP, PART_CORNER)]
+    in_mouth = mouth_box(lips)
+    held = {i for i in head if part.data[i].value in (PART_UPPER_LIP, PART_LOWER_LIP, PART_CORNER)
+            or in_mouth(pm[i])}
+    nb = [[] for _ in me.vertices]
+    for e in me.edges:
+        a, b = e.vertices
+        nb[a].append(b)
+        nb[b].append(a)
+    jaw_w = smooth_jaw(plane_w, head, held, nb, passes=smooth_passes)
     for i in head if not heat_only else []:
-        w = jaw_weight(pm[i], jaw, corner, throat_z)
+        w = jaw_w[i]
         old = {gname[g.group]: g.weight for g in me.vertices[i].groups
                if g.weight > 0.0 and gname[g.group] not in eye_groups and gname[g.group] != "jaw"}
         # Unity skins with 4 bones: the jaw takes one of them
@@ -467,6 +506,7 @@ def weight_face(mesh, face_doc, joints_doc, core, report, heat_only=False):
         hole_out[side] = max(math.dist(pm[i], c) - radius[side] for i in hole) if hole else None
     report["face_weights"] = {
         "heat_only": heat_only,
+        "smooth_passes": smooth_passes,
         "jaw_lower_lip_middle_min": min(wt(i, "jaw") for i in lo_mid) if lo_mid else None,
         "jaw_upper_lip_middle_max": max(wt(i, "jaw") for i in up_mid) if up_mid else None,
         "jaw_menton_vertex": wt(ment, "jaw"),
@@ -524,24 +564,21 @@ def pose_jaw_check(context, mesh, face_doc, joints_doc, core, deg, report):
     context.view_layer.update()
 
     lips = [i for i in head if part.data[i].value in (PART_UPPER_LIP, PART_LOWER_LIP, PART_CORNER)]
-    lx = max(abs(rest[i][0]) for i in lips) + 2.0
-    ly0, ly1 = min(rest[i][1] for i in lips) - 3.0, max(rest[i][1] for i in lips) + 3.0
-    lz = min(rest[i][2] for i in lips)
-
-    import face_core
-    z0 = lz - face_core.MOUTH_BAG_DEPTH_MM - 2.0
-
-    def in_box(p):
-        return abs(p[0]) <= lx and ly0 <= p[1] <= ly1 and p[2] >= z0
+    in_box = mouth_box([rest[i] for i in lips])
 
     head_set = set(head)
     flips = 0
+    turned = []  # [x, y, z (Marv, the face's centre), the jaw weight's min and max on it]
     for fi, poly in enumerate(me.polygons):
         vs = list(poly.vertices)
         if not all(v in head_set for v in vs) or any(in_box(rest[v]) for v in vs):
             continue
         if sum(a * b for a, b in zip(n0[fi], n1[fi])) < 0.0:
             flips += 1
+            c = [sum(rest[v][k] for v in vs) / len(vs) for k in range(3)]
+            jw = [sum(g.weight for g in me.vertices[v].groups
+                      if mesh.vertex_groups[g.group].name == "jaw") for v in vs]
+            turned.append([round(x, 1) for x in c] + [round(min(jw), 3), round(max(jw), 3)])
     ment = min(head, key=lambda i: math.dist(rest[i], lm["menton"]))
     up = [i for i in head if part.data[i].value == PART_UPPER_LIP]
     up_mid = min(up, key=lambda i: abs(rest[i][0]))
@@ -553,5 +590,5 @@ def pose_jaw_check(context, mesh, face_doc, joints_doc, core, deg, report):
         "upper_lip_middle_moved_mm": math.dist(rest[up_mid], posed[up_mid]),
         "lower_lip_middle_moved_mm": math.dist(rest[lo_mid], posed[lo_mid]),
         "head_faces_turned_outside_mouth": flips,
-        "mouth_box": [lx, ly0, ly1, z0],
+        "turned": turned,
     }

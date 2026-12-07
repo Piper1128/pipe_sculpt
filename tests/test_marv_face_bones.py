@@ -46,3 +46,39 @@ def test_jaw_weight_takes_the_chin_not_the_lip_above_nor_the_neck():
     throat_y = -97.0
     assert min(1.0, max(0.0, (chin[1] - throat_y) / mf.JAW_FADE_MM)) > 0.0
     assert min(1.0, max(0.0, (-99.0 - throat_y) / mf.JAW_FADE_MM)) == 0.0
+
+
+JOINTS = os.path.join(os.path.dirname(__file__), "data", "marv_face_female_p12_joints.json")
+
+
+def test_lids_lay_the_eye_holes_on_the_eyeballs():
+    """Marv lab H078: every rim vertex on the eyeball's sphere plus the gap, no head vertex
+    inside it; with lids=False (the control) the rim stands off it."""
+    with open(JOINTS, encoding="utf-8") as fh:
+        face = json.load(fh)
+    joints = {j["name"]: j for j in face["joints"]}
+    for lids in (True, False):
+        m, r = fc.build_head(face, lids=lids)
+        for side, name in (("left", "LeftEye"), ("right", "RightEye")):
+            c = joints[name]["center"]
+            rad = fc.math.dist(c, joints[name]["tail"]) + fc.LID_GAP_MM
+            rim = fc._loop_now(m, m.tags["eye_hole_" + side])
+            off = max(abs(fc.math.dist(m.verts[v], c) - rad) for v in rim)
+            inside = sum(1 for p in m.verts if fc.math.dist(p, c) < rad - 1e-6)
+            if lids:
+                assert off < 1e-6 and inside == 0
+                assert r["flipped_faces_lids"] == 0
+            else:
+                assert off > 1.0 or inside > 0
+
+
+def test_smooth_jaw_spreads_the_step_and_keeps_the_held():
+    # a path 0..9: held 0 at vertex 0, 1 at vertex 9, a step between 4 and 5
+    nb = [[j for j in (i - 1, i + 1) if 0 <= j < 10] for i in range(10)]
+    w = {i: (0.0 if i < 5 else 1.0) for i in range(10)}
+    s = mf.smooth_jaw(w, list(range(10)), {0, 9}, nb, passes=30)
+    assert s[0] == 0.0 and s[9] == 1.0
+    assert max(abs(s[i + 1] - s[i]) for i in range(9)) < 0.5
+    # the control: no pass leaves the step
+    s0 = mf.smooth_jaw(w, list(range(10)), {0, 9}, nb, passes=0)
+    assert max(abs(s0[i + 1] - s0[i]) for i in range(9)) == 1.0
