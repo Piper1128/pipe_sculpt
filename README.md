@@ -267,6 +267,18 @@ Heat; the body keeps Heat. A finger-tagged vertex never takes another finger's w
 three smoothing passes inside the hand. Measured on the male: leak 1062 -> 0, and curling
 one finger 70/80/55 degrees moves the other fingers at most 0.001 mm (Heat: 14.8 mm).
 
+**Face (work in progress, Marv lab H071).** `tools/face_head.py FACE.json OUT.obj
+[--report R.json]` builds a quad head from Marv's `marv.face/1` landmarks, in pure Python
+(`face_core.py`, no Blender): a cube-sphere on Marv's head ellipsoid, three inset loops
+round each eye and the mouth, a closed mouth bag, nose and simplified ears, a neck opening,
+one Catmull-Clark pass, a thin-plate fit to the landmarks with anchors that hold the skull
+on the ellipsoid, the ears swung out onto Marv's ear rim, and the cranium above the brow
+squared until its girth is head circumference (46). Measured on Marv's male and female
+(3616 quads each): all 16 landmarks within 0.13 mm, no face flips, the bitragion chin arc
+(13) within 0.5 % without being fitted; the squaring needs a superellipse exponent of
+3.34 / 3.97. Not yet: sewing it onto the body's neck, Jaw and eye bones, blendshapes, the
+FBX. Nose, mouth and eye depth have no ANSUR II dimension; their sizes are assumed.
+
 Marv's example files (`joints-male.json`, `joints-female.json`, marv 703fd3f; up +Y,
 forward +Z, right +X, no Toes) pass with `--box-mesh 40`: 19 deform bones, the
 validator passes, and the FBX re-imports all of them.
