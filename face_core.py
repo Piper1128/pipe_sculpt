@@ -834,30 +834,60 @@ def face_targets(face):
 FIT_ITERATIONS = 8
 
 
-def neck_radius(neck, y):
-    """Marv's neck frustum's radius at height y (linear between its ends)."""
+def neck_section(neck, y):
+    """Marv's neck at height y: (cz, a, b), the section's centre z, half-width and half-depth,
+    linear between its ends. marv.face/1 since Marv's H083 gives each end's cz, a and b (the
+    front recessed behind the chin); an older file only r, a round section on the axis."""
+    def end(e):
+        return (e.get("cz", 0.0), e.get("a", e["r"]), e.get("b", e["r"]))
     b, t = neck["bottom"], neck["top"]
-    return b["r"] + (y - b["y"]) / (t["y"] - b["y"]) * (t["r"] - b["r"])
+    u = (y - b["y"]) / (t["y"] - b["y"])
+    return tuple(x0 + u * (x1 - x0) for x0, x1 in zip(end(b), end(t)))
+
+
+def neck_angle(neck, p):
+    """A point's angle about its section's centre, in the section's own ellipse
+    (0 = front, +pi/2 = +x): atan2(x / a, (z - cz) / b). About the axis for a round neck."""
+    cz, a, b = neck_section(neck, p[1])
+    return math.atan2(p[0] / a, (p[2] - cz) / b)
+
+
+def neck_point(neck, y, theta):
+    """The point of Marv's neck at height y and angle theta (neck_angle)."""
+    cz, a, b = neck_section(neck, y)
+    return [a * math.sin(theta), y, cz + b * math.cos(theta)]
+
+
+def neck_offset(neck, p):
+    """How far p lies outside Marv's neck along the ray from its section's centre (mm,
+    negative inside): |p - c| (1 - 1 / rho), rho the ellipse's own radius; hypot(x, z) - r
+    for a round neck."""
+    cz, a, b = neck_section(neck, p[1])
+    d = math.hypot(p[0], p[2] - cz)
+    rho = math.hypot(p[0] / a, (p[2] - cz) / b)
+    return d - d / rho if rho > 0.0 else -min(a, b)
 
 
 def junction_point(neck, theta):
     """Where the plane through the throat and the nape (it holds the x axis) cuts Marv's
-    neck frustum at angle theta about the neck's axis (0 = front, +pi/2 = +x)."""
+    neck frustum at angle theta (neck_angle; 0 = front, +pi/2 = +x)."""
     T, B = neck["throat"], neck["nape"]
     k = (B[1] - T[1]) / (B[2] - T[2])          # plane: y = T.y + k (z - T.z)
-    b = neck["bottom"]
-    g = (neck["top"]["r"] - b["r"]) / (neck["top"]["y"] - b["y"])  # r(y) = r0 + g (y - y0)
+    y0, y1 = neck["bottom"]["y"], neck["top"]["y"]
     c = math.cos(theta)
-    y = (T[1] + k * (c * (b["r"] - g * b["y"]) - T[2])) / (1.0 - k * g * c)
-    r = neck_radius(neck, y)
-    return [r * math.sin(theta), y, r * c]
+    cz0, _, b0 = neck_section(neck, y0)
+    cz1, _, b1 = neck_section(neck, y1)
+    z0 = cz0 + b0 * c                          # z(y) = z0 + g (y - y0) at this angle
+    g = ((cz1 + b1 * c) - z0) / (y1 - y0)
+    y = (T[1] + k * (z0 - g * y0 - T[2])) / (1.0 - k * g)
+    return neck_point(neck, y, theta)
 
 
 def junction_targets(m, neck):
     """{vertex: target} for the head's neck opening: each vertex onto the junction ring at
     its own angle about the neck's axis."""
     loop = _loop_now(m, m.tags["neck_opening"])
-    return {v: junction_point(neck, math.atan2(m.verts[v][0], m.verts[v][2])) for v in loop}
+    return {v: junction_point(neck, neck_angle(neck, m.verts[v])) for v in loop}
 
 
 NECK_RING_MM = 8.0       # assumed: the neck extension's ring spacing, about the head's edges
@@ -874,10 +904,19 @@ def neck_end_y(face):
     a, b, cz = face["head_ellipsoid"]["semi_axes"]
     neck = face["neck"]
     wide = max(a, cz)
+
+    def reaches(d):
+        # the section's circle of radius wide * sqrt(1 - (d / b)^2) about the axis past the
+        # neck's section anywhere (H083: the neck's section is an ellipse off the axis)
+        w = wide * math.sqrt(max(0.0, 1 - (d / b) ** 2))
+        y = c[1] - d
+        return any(neck_offset(neck, (w * math.sin(t), y, w * math.cos(t))) > 0.0
+                   for t in (2 * math.pi * i / 72 for i in range(72)))
+
     lo, hi = 0.0, b
     for _ in range(100):
         d = (lo + hi) / 2
-        if wide * math.sqrt(max(0.0, 1 - (d / b) ** 2)) > neck_radius(neck, c[1] - d):
+        if reaches(d):
             lo = d
         else:
             hi = d
@@ -891,7 +930,7 @@ def extend_neck(m, face):
     neck = face["neck"]
     y_end = neck_end_y(face)
     loop = _loop_now(m, m.tags["neck_opening"])
-    angles = [math.atan2(m.verts[v][0], m.verts[v][2]) for v in loop]
+    angles = [neck_angle(neck, m.verts[v]) for v in loop]
     tops = [m.verts[v][1] for v in loop]
     span = max(tops) - y_end
     if span <= 0:
@@ -904,8 +943,7 @@ def extend_neck(m, face):
         ring = []
         for th, y0 in zip(angles, tops):
             y = y0 + (y_end - y0) * t
-            r = neck_radius(neck, y)
-            ring.append(m.add_vert([r * math.sin(th), y, r * math.cos(th)]))
+            ring.append(m.add_vert(neck_point(neck, y, th)))
         n = len(loop)
         for j in range(n):
             a, b = prev[j], prev[(j + 1) % n]
@@ -1082,8 +1120,7 @@ def build_head(face, *, fit=True, anchors=True, widen=True, swap_targets=None, n
     if "neck" in face:
         nk = face["neck"]
         loop = _loop_now(m, m.tags["neck_opening"])
-        err = [math.dist(m.verts[v], junction_point(nk, math.atan2(m.verts[v][0], m.verts[v][2])))
-               for v in loop]
+        err = [math.dist(m.verts[v], junction_point(nk, neck_angle(nk, m.verts[v]))) for v in loop]
         extra = {
             "opening_to_ring_mm": max(err),
             "opening_lowest_y": min(m.verts[v][1] for v in loop),
@@ -1127,8 +1164,7 @@ def build_head(face, *, fit=True, anchors=True, widen=True, swap_targets=None, n
         n_faces = len(m.faces)
         end = extend_neck(m, face)
         nk = face["neck"]
-        on = max(abs(math.hypot(p[0], p[2]) - neck_radius(nk, p[1]))
-                 for p in (m.verts[v] for f in m.faces[n_faces:] for v in f))
+        on = max(abs(neck_offset(nk, p)) for p in (m.verts[v] for f in m.faces[n_faces:] for v in f))
         ys = [m.verts[v][1] for v in end]
         report.update({
             "neck_end_y": neck_end_y(face),

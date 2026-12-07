@@ -64,22 +64,17 @@ ON_NECK_MM = 0.5     # assumed: a level is the neck's when every such vertex is 
 RING_GAP_MM = 8.0    # assumed: the bridge's rings about this far apart
 
 
-def neck_radius(neck, y):
-    b, t = neck["bottom"], neck["top"]
-    return b["r"] + (y - b["y"]) / (t["y"] - b["y"]) * (t["r"] - b["r"])
-
-
 def find_cut(points, neck, end_y, band_mm):
     """The highest level y <= end_y - band_mm (1 mm steps, down to the frustum's bottom +
     SLAB_MM) where every point (Marv's frame, mm) within SLAB_MM of y lies within ON_NECK_MM
     of Marv's frustum. The retopo rounds the corner under the jaw (H074: 7.5 mm for the
     man, 15 mm under the end), so the cut is found on the body, not assumed (H075)."""
+    import face_core  # the neck's sections (H083: an ellipse off the axis, or round)
     y = end_y - band_mm
     floor = neck["bottom"]["y"] + SLAB_MM
     while y >= floor:
         slab = [p for p in points if abs(p[1] - y) <= SLAB_MM]
-        if slab and max(abs((p[0] ** 2 + p[2] ** 2) ** 0.5 - neck_radius(neck, p[1]))
-                        for p in slab) <= ON_NECK_MM:
+        if slab and max(abs(face_core.neck_offset(neck, p)) for p in slab) <= ON_NECK_MM:
             return y
         y -= 1.0
     raise RuntimeError("no level under the head's neck where the body is Marv's neck")
