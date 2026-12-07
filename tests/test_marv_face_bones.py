@@ -89,3 +89,26 @@ def test_jaw_plane_d_is_positive_above():
     assert mf.jaw_plane_d((0.0, 0.0, 90.0), jaw, corner) > 0.0
     assert mf.jaw_plane_d((0.0, -95.0, 76.0), jaw, corner) < 0.0
     assert abs(mf.jaw_plane_d(corner, jaw, corner)) < 1e-12
+
+
+def test_jaw_weights_fix_one_only_on_the_chin():
+    """Marv lab H084: with chin_z the 1 under the plane holds only at z >= chin_z; a vertex
+    under the plane between the throat and the chin is solved. Without it (the control,
+    H080's rule) that vertex is fixed 1."""
+    jaw, corner, throat_z = (0.0, 0.0, 10.0), (0.0, -50.0, 90.0), 40.0
+    # a strip under the jaw from the throat (z 41) to the chin (z 80), at one height
+    pm = [(0.0, -110.0, 41.0 + 3.0 * k) for k in range(14)]
+    nb = [[j for j in (i - 1, i + 1) if 0 <= j < len(pm)] for i in range(len(pm))]
+    parts = [0] * len(pm)
+    # two lips far above, unconnected: the mouth's box is theirs
+    pm += [(0.0, -45.0, 92.0), (0.0, -55.0, 91.0)]
+    parts += [mf.PART_UPPER_LIP, mf.PART_LOWER_LIP]
+    nb += [[], []]
+    head = list(range(len(pm)))
+    mid = 6                                     # z 59, under the plane, behind the chin
+    assert mf.jaw_plane_d(pm[mid], jaw, corner) <= -mf.JAW_FREE_MM
+    w_old, _, _ = mf.jaw_weights(pm, parts, head, nb, jaw, corner, throat_z)
+    w_new, _, _ = mf.jaw_weights(pm, parts, head, nb, jaw, corner, throat_z, chin_z=74.0)
+    assert w_old[mid] == 1.0
+    assert 0.0 < w_new[mid] < 1.0
+    assert w_new[13] == 1.0                     # z 80 >= chin_z: the chin, fixed 1

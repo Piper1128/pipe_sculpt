@@ -42,7 +42,10 @@ PART_EYEBALL = (7, 8)
 PART_TONGUE = 9
 
 # all assumed (H081)
-JAW_OPEN_DEG = 25.0
+JAW_OPEN_DEG = 15.0      # Marv H084 (was 25 in H081-H083): clean on both bodies at 15
+JAW_GLIDE_MM = 10.0      # H084: the condyle glides this far forward at full jawOpen ...
+JAW_GLIDE_DOWN = 0.4     # ... and this much down per mm forward (Ferrario 2005's abstract
+                         # gives rotation 77 % of the opening, not the glide's mm or slope)
 JAW_SIDE_DEG = 8.0
 JAW_FORWARD_MM = 6.0
 EYE_LOOK_DEG = 15.0
@@ -292,7 +295,10 @@ class _Face:
         return out
 
     def jaw_open(self):
-        return self.jaw_moved(lambda p: rotate_x(p, self.jaw, -math.radians(JAW_OPEN_DEG)))
+        def opened(p):
+            q = rotate_x(p, self.jaw, -math.radians(JAW_OPEN_DEG))
+            return (q[0], q[1] - JAW_GLIDE_DOWN * JAW_GLIDE_MM, q[2] + JAW_GLIDE_MM)
+        return self.jaw_moved(opened)
 
     # -- the eyes ---------------------------------------------------------------------
 

@@ -400,12 +400,14 @@ def solve_harmonic(fixed, free, nb, tol=1e-6, max_sweeps=5000):
     return w, max_sweeps
 
 
-def jaw_weights(pm, parts, head, nb, jaw, corner, throat_z, free_mm=JAW_FREE_MM):
+def jaw_weights(pm, parts, head, nb, jaw, corner, throat_z, free_mm=JAW_FREE_MM, chin_z=None):
     """The jaw's weight per head vertex (Marv's frame), H080: fixed where the answer is
     known (the plane rule in the mouth's box and at the corners, 0 on the upper lip, the
     nose, free_mm over the plane, at the throat and behind the joint; 1 on the lower lip
     and free_mm under the plane), solved harmonically between; free_mm 0 keeps H077's
-    plane rule. Returns ({vertex: weight}, free vertices, sweeps)."""
+    plane rule. chin_z (Marv H084, the menton's z): the 1 under the plane only at z >=
+    chin_z, the chin; under it, back to the throat, the weights are solved. Returns
+    ({vertex: weight}, free vertices, sweeps)."""
     plane_w = {i: jaw_weight(pm[i], jaw, corner, throat_z) for i in head}
     lips = [pm[i] for i in head if parts[i] in (PART_UPPER_LIP, PART_LOWER_LIP, PART_CORNER)]
     in_mouth = mouth_box(lips)
@@ -418,7 +420,8 @@ def jaw_weights(pm, parts, head, nb, jaw, corner, throat_z, free_mm=JAW_FREE_MM)
         elif pv in (PART_UPPER_LIP, PART_NOSE) or d >= free_mm or p[2] <= throat_z \
                 or p[2] <= jaw[2] - JAW_FADE_MM:
             fixed[i] = 0.0
-        elif pv == PART_LOWER_LIP or (d <= -free_mm and plane_w[i] == 1.0):
+        elif pv == PART_LOWER_LIP or (d <= -free_mm and plane_w[i] == 1.0
+                                      and (chin_z is None or p[2] >= chin_z)):
             fixed[i] = 1.0
     free = [i for i in head if i not in fixed]
     if free_mm > 0.0 and free:
@@ -427,7 +430,8 @@ def jaw_weights(pm, parts, head, nb, jaw, corner, throat_z, free_mm=JAW_FREE_MM)
     return plane_w, [], 0
 
 
-def weight_face(mesh, face_doc, joints_doc, core, report, heat_only=False, free_mm=JAW_FREE_MM):
+def weight_face(mesh, face_doc, joints_doc, core, report, heat_only=False, free_mm=JAW_FREE_MM,
+                chin=True):
     """After Generate Rig (Heat): the jaw's weights on the head's vertices from jaw_weight,
     the other bones' scaled by 1 minus it; one eyeball per eye joined to the mesh, every
     vertex 100 % its eye bone; no other vertex keeps an eye weight. heat_only: the jaw's
@@ -466,8 +470,10 @@ def weight_face(mesh, face_doc, joints_doc, core, report, heat_only=False, free_
         a, b = e.vertices
         nb[a].append(b)
         nb[b].append(a)
+    # H084: the chin's rule (chin False: H080's, the control)
+    chin_z = lm["menton"][2] if chin else None
     jaw_w, free, sweeps = jaw_weights(pm, [part.data[i].value for i in range(len(pm))], head, nb,
-                                      jaw, corner, throat_z, free_mm)
+                                      jaw, corner, throat_z, free_mm, chin_z)
     for i in head if not heat_only else []:
         w = jaw_w[i]
         old = {gname[g.group]: g.weight for g in me.vertices[i].groups
@@ -761,6 +767,16 @@ def add_shapes(mesh, verts, faces, parts, face_doc, joints_doc, core, shapes_cor
             turned[name] = [len(t)] + [[round(sum(rest[v][a] for v in polys[fi]) / len(polys[fi]), 1)
                                         for a in range(3)] for fi in t[:6]]
 
+    from mathutils.bvhtree import BVHTree
+    out_set = set(outside)
+
+    def overlap(X):
+        # H084: pairs of head faces outside the mouth that pass through each other (faces
+        # sharing a vertex are left out)
+        tree = BVHTree.FromPolygons([tuple(p) for p in X], polys)
+        return sum(1 for a, b in tree.overlap(tree)
+                   if a < b and a in out_set and b in out_set and not set(polys[a]) & set(polys[b]))
+
     F = shapes_core._Face(verts, faces, parts, jaw_w, face_doc)
     blink = {}
     for nm, sd in shapes_core.SIDES:
@@ -771,8 +787,9 @@ def add_shapes(mesh, verts, faces, parts, face_doc, joints_doc, core, shapes_cor
     U = to_mesh[min(F.upper, key=lambda k: abs(verts[k][0]))]
     L = to_mesh[min(F.lower, key=lambda k: abs(verts[k][0]))]
     lm = {x["name"]: x["at"] for x in face_doc["landmarks"]}
-    ment = to_mesh[min(range(len(verts)), key=lambda k: math.dist(verts[k], lm["menton"])
-                       if parts[k] != shapes_core.PART_TONGUE else math.inf)]
+    k_ment = min(range(len(verts)), key=lambda k: math.dist(verts[k], lm["menton"])
+                 if parts[k] != shapes_core.PART_TONGUE else math.inf)
+    ment = to_mesh[k_ment]
     Xo = posed(("jawOpen", 1.0))
     Xc = posed(("jawOpen", 1.0), ("mouthClose", 1.0))
     Xt = posed(("tongueOut", 1.0))
@@ -785,6 +802,9 @@ def add_shapes(mesh, verts, faces, parts, face_doc, joints_doc, core, shapes_cor
         "max_move_mm": moved,
         "turned_outside_mouth": turned,
         "blink_rim_middles_mm": blink,
+        "self_overlap_rest": overlap(rest),
+        "self_overlap_jaw_open": overlap(Xo),
+        "jaw_weight_menton": jaw_w[k_ment],
         "jaw_open_menton_mm": math.dist(Xo[ment], rest[ment]),
         "jaw_open_menton_move": [Xo[ment][a] - rest[ment][a] for a in range(3)],
         "lips_rest_mm": math.dist(rest[U], rest[L]),

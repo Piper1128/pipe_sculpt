@@ -83,6 +83,7 @@ def _args():
     p.add_argument("--face-heat-only", action="store_true")
     p.add_argument("--face-jaw-check", type=float, default=0.0)
     p.add_argument("--face-jaw-free", type=float, default=-1.0)  # mm; 0 is H077's weights (H080)
+    p.add_argument("--face-jaw-chin-off", action="store_true")  # H084's control: H080's 1 under the plane
     # The ARKit 52 as shape keys and a tongue (face_shapes_core; Marv lab H081).
     # --face-no-shapes leaves both out (the control); --face-shapes-sabotage-mirror NAME
     # builds that Left shape with the Right side's sign (the mirror's control).
@@ -281,7 +282,7 @@ def _run(args, report):
         try:
             free = {} if args.face_jaw_free < 0 else {"free_mm": args.face_jaw_free}
             marv_face.weight_face(mesh, face_doc, doc, core, report, heat_only=args.face_heat_only,
-                                  **free)
+                                  chin=not args.face_jaw_chin_off, **free)
             if args.face_jaw_check:
                 marv_face.pose_jaw_check(bpy.context, mesh, face_doc, doc, core,
                                          args.face_jaw_check, report)
