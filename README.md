@@ -234,6 +234,7 @@ python tests/verify_folds.py out.fbx                               # crumpled sk
 python tools/marv_to_unity.py joints.json out.fbx --no-untangle    # Quadriflow's mesh as it comes
 python tools/marv_to_unity.py joints.json out.fbx --obj body.obj --hand hand-L.obj --hand hand-R.obj --hand-cut 821.02  # hands meshed apart, welded at the wrist
 # ... --hand-groups groups-L.obj --hand-groups groups-R.obj   # hand weights from Marv's bone groups
+# ... --split-viewmodel                                         # _Arms, _Head, _Body for IronCore's player
 ```
 
 Crumpled seams (2026-12-03, bpy 5.1.2, Marv's eksempel-trunk bodies, Quadriflow 22k,
@@ -267,6 +268,18 @@ Heat; the body keeps Heat. A finger-tagged vertex never takes another finger's w
 three smoothing passes inside the hand. Measured on the male: leak 1062 -> 0, and curling
 one finger 70/80/55 degrees moves the other fingers at most 0.001 mm (Heat: 14.8 mm).
 
+`--split-viewmodel` exports the rigged body as three skinned meshes on one armature,
+`<name>_Arms`, `<name>_Head` and `<name>_Body`: each face goes to the part of the bone with
+the largest summed weight over its vertices, a tie to the body (`viewmodel_core.py`). IronCore's
+player builder puts each renderer on a camera layer by that name, so the arms are drawn on the
+viewmodel overlay and the head is hidden from the own camera; a one-mesh body lands whole on
+the body layer. The thirty finger bones belong to the arms. Measured 2026-12-06 on H069's male
+(bpy 5.1.2, Marv 6ad38a6): Arms 26 752, Body 25 298, Head 1 088 faces, together the 53 138
+of the one-mesh run; 50 bones with heads where the one-mesh FBX has them (0 apart); 0
+unweighted vertices; the 4 175 vertices whose heaviest bone is a finger all in `_Arms`. With
+only the arm, forearm and hand in the arms (the first version, 55825ab) the fingers' vertices
+go to `_Body`.
+
 **Face (work in progress, Marv lab H071).** `tools/face_head.py FACE.json OUT.obj
 [--report R.json]` builds a quad head from Marv's `marv.face/1` landmarks, in pure Python
 (`face_core.py`, no Blender): a cube-sphere on Marv's head ellipsoid, three inset loops
@@ -276,8 +289,11 @@ on the ellipsoid, the ears swung out onto Marv's ear rim, and the cranium above 
 squared until its girth is head circumference (46). Measured on Marv's male and female
 (3616 quads each): all 16 landmarks within 0.13 mm, no face flips, the bitragion chin arc
 (13) within 0.5 % without being fitted; the squaring needs a superellipse exponent of
-3.34 / 3.97. Not yet: sewing it onto the body's neck, Jaw and eye bones, blendshapes, the
-FBX. Nose, mouth and eye depth have no ANSUR II dimension; their sizes are assumed.
+3.34 / 3.97. Given marv.face/1's `neck` (Marv lab H072), the head's neck opening is put on
+Marv's neck frustum where the plane through throat and nape cuts it; the submandibular arc
+(14) then comes out at +3.7 % (male) / +2.5 % (female) unfitted, and 6 faces at the back
+of each of the male's ears turn over in the ears' swing (open). Not yet: sewing it onto the
+body, Jaw and eye bones, blendshapes, the FBX. Nose, mouth and eye depth have no ANSUR II dimension; their sizes are assumed.
 
 Marv's example files (`joints-male.json`, `joints-female.json`, marv 703fd3f; up +Y,
 forward +Z, right +X, no Toes) pass with `--box-mesh 40`: 19 deform bones, the
@@ -403,6 +419,7 @@ The headless harnesses also run with the `bpy` module from PyPI
 | `rigging.py` | GTR bone tables + Generate Rig |
 | `marv_import_core.py` · `marv_import_ops.py` | Import Marv Body (OBJ groups + joints.json → GTR) |
 | `tools/marv_to_unity.py` | headless import → retopo → UV → rig → validate → FBX, with a JSON report |
+| `viewmodel_core.py` | which of `_Arms`, `_Head`, `_Body` each face goes to (`--split-viewmodel`) |
 | `anim_core/ops` · `picker_*` · `clip_*` · `layer_*` · `onion_*` | animation toolkit |
 | `bake_ops.py` · `export_ops.py` · `validator_*` | bake, Unity FBX, Humanoid validator |
 | `ref_ops.py` · `project_*` · `viz_ops.py` · `handlers.py` | references, project wizard, overlays, save reminder |
