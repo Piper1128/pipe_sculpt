@@ -315,6 +315,10 @@ Marv lab H078: the eye holes' rims are laid onto the eyeballs (0.5 mm gap, `--no
 skips it) and the jaw's weights smoothed 30 passes (`--face-jaw-smooth N`): the rims sit
 0.5 mm off the eyeballs with no head vertex inside, the turned faces fall to 10 / 6, the
 chin's jaw weight drops to 0.76 / 0.83 and the pupils move 1.6-1.8 mm (open).
+Marv lab H080 (the default now): the jaw's weights are fixed at 0 over the mouth and 1
+under it and solved between (`--face-jaw-free MM`, 15): chin and lower lip 1, upper lip,
+nose and the head above the eyes 0 on both bodies; 8 / 10 faces still turn at 20 degrees,
+most just outside the mouth's corners.
 Not yet: Jaw and eye bones, blendshapes. Nose, mouth and eye depth have no ANSUR II dimension; their sizes are assumed.
 
 Marv's example files (`joints-male.json`, `joints-female.json`, marv 703fd3f; up +Y,
