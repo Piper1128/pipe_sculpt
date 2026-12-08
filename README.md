@@ -355,7 +355,19 @@ mirror mean; the lower face backs off if (13) or (14) would miss (2.5 / 4.5 %). 
 cheeks and nose within 0.7 mm of ICT, (46) +0.25 %, (13) +1.5 / +2.5 %, (14) +3.5 / +3.3 %.
 Refuted on the male's lips (6 overlapping pairs at rest: the mouth bag does not follow the
 lay) and on blink (the rims stop 2.1 / 1.0 mm apart on ICT's taller lid opening).
-`apply_lids` now takes a ring's move only from earlier rings.
+`apply_lids` now takes a ring's move only from earlier rings. (The 6 pairs lay at the nose
+base, not the lips: Marv errata 0014.)
+Marv lab H087: the eye holes stay Marv's (`EYE_LOOPS_FROM_REFERENCE`: ICT's eyeballs are
+30 mm across, Marv's 24 mm, and its lid opening on Marv's eyeball folded the female's outer
+canthus); the reference fades in over `EYE_FADE_RINGS` from them, and skin the spline puts
+inside an eyeball goes onto it as spline pairs. Every vertex of the lip loop is paired with
+ICT's; 24 relax rounds; laid faces that pass through each other have their lay halved
+(`overlapping_faces`, `BACK_OFF_ROUNDS`). Blink puts both lid edges on one closed line
+sampled at the upper edge's vertices (no `eye_profile`); `lid_gap_at_centre` /
+`lid_gap_max` measure it and marv_face reports them with `self_overlap_blink`. Both bodies:
+0 overlapping pairs at rest and under jawOpen, lids 0.02 / 0.06 mm apart at the eye's centre
+and at most 0.86 mm along the opening, pupils within 0.8 mm, lips 5.8 / 4.7 mm apart at rest.
+Refuted on the eyes shut: the lid edges' faces pass through each other, 14 pairs a body.
 Nose, mouth and eye depth and every blendshape's size have no ANSUR II dimension; they are assumed.
 
 Marv's example files (`joints-male.json`, `joints-female.json`, marv 703fd3f; up +Y,
