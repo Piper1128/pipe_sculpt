@@ -393,6 +393,16 @@ moved by one offset) and the eye rims onto Marv's eyeballs + 0.5 mm; then the cr
 the face scaled to (46). Both bodies: (46) 0 %, (13) -1.95 / -2.87 %, (14) -4.14 / -3.93 %, no
 skin inside the eyeballs, only ICT's own 64 overlapping pairs at its mouth corners. The old
 quad head (face_core, H070-H090) stays until the expressions (H093) hold on ICT's mesh.
+Marv lab H092 (supported): `ict_head.py --neck` cuts the head at Marv's junction plane
+(`clip_below`: a vertex on it, or up to `CLIP_SNAP_MM` 1.0 over it, is the cut itself, no
+doubles or slivers), moves the opening onto his junction ring and runs it down his neck;
+`marv_to_unity --face-open-lips` weights ICT's open mouth without the mouth box,
+`--face-jaw-glide 10` turns the jaw as jawOpen does. Bone heat now solves at
+`rigging.HEAT_SCALE` 1000: Blender's cotangent weight is 0 under FLT_EPSILON in world units,
+and in metres ICT's 226 smallest triangles made heat fail for every vertex (`--heat-scale 1`
+is the control; H085's quad body differs by at most 0.0054). Both bodies: 0 unweighted, lower
+lip 1, upper 0, jawOpen without new overlaps. A ledge shows along the junction plane (images
+in Marv's lab, not yet predicted).
 Nose, mouth and eye depth and every blendshape's size have no ANSUR II dimension; they are assumed.
 
 Marv's example files (`joints-male.json`, `joints-female.json`, marv 703fd3f; up +Y,
