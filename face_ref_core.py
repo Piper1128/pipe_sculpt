@@ -9,14 +9,20 @@ carried onto Marv's landmarks by a thin-plate spline, and the head's own mesh (t
 »egen basemesh«) is laid onto it:
 
   1. the reference's seven landmarks (vertex, menton, sellion, pupils, zygia) onto Marv's;
-  2. Marv's lip line and eye holes onto the reference's: LOOP_RAYS points on each loop,
-     where rays from its centre at even angles cross it (loop_rays); a second spline takes
-     Marv's points onto the reference's, with points on the skull, the ears and the neck
-     opening held where they are;
-  3. every skin vertex moved toward its nearest point on the reference by a weight: 1 deep
-     in the reference's face part, falling to 0 over FACE_FADE_RINGS rings from its border
-     with the skull, 0 on the ears, and faded over NECK_FADE_RINGS rings from the neck
-     opening (Marv's neck, H072-H075). The mouth bag follows step 2 only.
+  2. Marv's lip line onto the reference's: each vertex of Marv's loop onto the point of
+     the reference's loop on the same ray from the centre (chain_pairs, H087); a second
+     spline takes Marv's points onto the reference's, with points on the skull, the ears
+     and the neck opening held where they are, and skin it puts inside one of Marv's
+     eyeballs added onto the eyeball as further pairs (EYE_SPLINE_ROUNDS). The eye holes
+     stay Marv's (EYE_LOOPS_FROM_REFERENCE, H087: the reference's eyeballs are 30 mm
+     across, Marv's 24, and its lid opening laid on Marv's folded the outer canthus);
+  3. every skin vertex moved toward its point on the reference along its normal by a
+     weight: 1 deep in the reference's face part, falling to 0 over FACE_FADE_RINGS rings
+     from its border with the skull, 0 on the ears, faded over NECK_FADE_RINGS rings from
+     the neck opening (Marv's neck, H072-H075) and over EYE_FADE_RINGS from the eye holes;
+     relaxed, the sides set to their mirror mean, the lower face held to the arcs, and,
+     where faces then pass through each other, those vertices' lay halved round by round
+     (BACK_OFF_ROUNDS, H087). The mouth bag follows step 2 only.
 
 Frame: Marv's (mm, +y up, +z forward, the subject's left at -x); the reference is mirrored
 into it (its left is at +x) and its faces reversed so they still face outward.
@@ -34,9 +40,15 @@ NECK_FADE_RINGS = 4      # assumed: Marv's rings from the neck opening over whic
 BROW_FADE_MM = 15.0      # assumed: below brow_y the weight rises to 1 over this height
 JAW_RAMP_MM = 30.0       # assumed: the lower face's alpha fades in over this height under the zygia
 ALPHA_STEPS = 8          # bisection steps for the lower face's alpha
-RELAX_ROUNDS = 6         # assumed: rounds of relax-and-lay on the fully laid vertices
-RELAX_KEEP_RINGS = 2     # assumed: rings next to the eye holes and the lip line that are not relaxed
+RELAX_ROUNDS = 24        # assumed: rounds of relax-and-lay on the fully laid vertices (6 left 6 pairs through each other at the male's nose base, H087)
+RELAX_KEEP_RINGS = 1     # assumed: rings next to the eye holes and the lip line that are not relaxed
 RELAX = 0.5              # assumed: each round moves a vertex half way to its neighbours' mean
+EYE_LOOPS_FROM_REFERENCE = False   # H087: the reference's eyeballs are 30 mm across, Marv's 24 mm;
+                                   # its lid opening does not sit on Marv's eyeball
+EYE_FADE_RINGS = 3       # assumed: Marv's rings from the eye holes over which the weight rises
+EYE_CLEAR_MM = 0.5       # = face_core.LID_GAP_MM: the skin keeps this far off the eyeball
+EYE_SPLINE_ROUNDS = 4    # rounds of adding skin that the spline puts inside an eyeball
+BACK_OFF_ROUNDS = 6      # rounds of halving the lay where the skin passes through itself
 HOLD_STRIDE = 7          # every 7th held vertex goes into step 2's spline (its size is cubic)
 GRID_MM = 6.0
 RAY_REACH_MM = 20.0      # assumed: how far along its normal a vertex looks for the reference
@@ -245,6 +257,57 @@ def _ray_triangle(o, d, a, b, c):
     return inv * sum(e2[i] * q[i] for i in range(3))
 
 
+def _seg_hits_tri(p, q, a, b, c):
+    d = [q[i] - p[i] for i in range(3)]
+    t = _ray_triangle(p, d, a, b, c)
+    return t is not None and 1e-9 < t < 1 - 1e-9
+
+
+def _tris(f):
+    return [(f[0], f[k], f[k + 1]) for k in range(1, len(f) - 1)]
+
+
+def overlapping_faces(verts, faces, which, cell=GRID_MM):
+    """Pairs (i, j) of faces among `which` that pass through each other (an edge of one
+    crosses a triangle of the other); faces sharing a vertex are left out."""
+    grid = {}
+    box = {}
+    for fi in which:
+        pts = [verts[v] for v in faces[fi]]
+        lo = [int(math.floor(min(p[k] for p in pts) / cell)) for k in range(3)]
+        hi = [int(math.floor(max(p[k] for p in pts) / cell)) for k in range(3)]
+        box[fi] = (lo, hi)
+        for x in range(lo[0], hi[0] + 1):
+            for y in range(lo[1], hi[1] + 1):
+                for z in range(lo[2], hi[2] + 1):
+                    grid.setdefault((x, y, z), []).append(fi)
+    seen, out = set(), []
+    for cellv in grid.values():
+        for ai in range(len(cellv)):
+            for bi in range(ai + 1, len(cellv)):
+                i, j = sorted((cellv[ai], cellv[bi]))
+                if (i, j) in seen:
+                    continue
+                seen.add((i, j))
+                if set(faces[i]) & set(faces[j]):
+                    continue
+                hit = False
+                for A, B in ((faces[i], faces[j]), (faces[j], faces[i])):
+                    for k in range(len(A)):
+                        p, q = verts[A[k]], verts[A[(k + 1) % len(A)]]
+                        for t in _tris(B):
+                            if _seg_hits_tri(p, q, verts[t[0]], verts[t[1]], verts[t[2]]):
+                                hit = True
+                                break
+                        if hit:
+                            break
+                    if hit:
+                        break
+                if hit:
+                    out.append((i, j))
+    return out
+
+
 def _poly_normal(verts, f):
     a = [0.0, 0.0, 0.0]
     for k in range(len(f)):
@@ -337,9 +400,54 @@ def loop_rays(pts, k=LOOP_RAYS):
     return out
 
 
+def _ray_hit(pts, cx, cy, sx, sy, dx, dy):
+    """The point where the ray from (cx, cy) along (dx, dy), in the loop's frame scaled by
+    (sx, sy), crosses the closed loop pts (nearest crossing)."""
+    n = len(pts)
+    q = [((p[0] - cx) / sx, (p[1] - cy) / sy) for p in pts]
+    best, best_t = None, None
+    for i in range(n):
+        (x0, y0), (x1, y1) = q[i], q[(i + 1) % n]
+        ex, ey = x1 - x0, y1 - y0
+        den = dx * ey - dy * ex
+        if abs(den) < 1e-12:
+            continue
+        t = (x0 * ey - y0 * ex) / den
+        u = (x0 * dy - y0 * dx) / den
+        if t > 0 and -1e-9 <= u <= 1 + 1e-9 and (best_t is None or t < best_t):
+            best_t = t
+            a3, b3 = pts[i], pts[(i + 1) % n]
+            best = [a3[c] + u * (b3[c] - a3[c]) for c in range(3)]
+    if best is None:
+        raise ValueError("a ray from the loop's centre misses the loop")
+    return best
+
+
+def _frame(pts):
+    n = len(pts)
+    cx = sum(p[0] for p in pts) / n
+    cy = sum(p[1] for p in pts) / n
+    sx = (max(p[0] for p in pts) - min(p[0] for p in pts)) / 2 or 1.0
+    sy = (max(p[1] for p in pts) - min(p[1] for p in pts)) / 2 or 1.0
+    return cx, cy, sx, sy
+
+
 def chain_pairs(src_pts, dst_pts, k=LOOP_RAYS):
-    """Corresponding points of two closed loops: the same rays on both."""
-    return loop_rays(src_pts, k), loop_rays(dst_pts, k)
+    """Corresponding points of two closed loops: every point of src (a vertex of Marv's
+    loop, so the spline carries it exactly) and the point of dst on the same ray from the
+    centre, both loops scaled to their width and height (H087: with sampled rays the eye
+    rim's upper and lower middles, which blink closes onto each other, landed 1.9 mm apart
+    in x). The rays of a mirrored loop are mirrored, so the two sides stay alike."""
+    fs_, fd = _frame(src_pts), _frame(dst_pts)
+    out_s, out_d = [], []
+    for p in src_pts:
+        dx, dy = (p[0] - fs_[0]) / fs_[2], (p[1] - fs_[1]) / fs_[3]
+        r = math.hypot(dx, dy)
+        if r < 1e-12:
+            continue
+        out_s.append(list(p))
+        out_d.append(_ray_hit(dst_pts, *fd, dx / r, dy / r))
+    return out_s, out_d
 
 
 def reference_loops(ref):
@@ -385,10 +493,25 @@ def apply_reference(m, face, targets, *, thin_plate, loop_now, side_of, ref=None
     rl = reference_loops(ref)
     # step 2: Marv's loops onto the reference's
     src, dst = [], []
-    for name in ("lip_line", "eye_hole_left", "eye_hole_right"):
+    loop_ids = set()
+    # Marv's eyeballs (marv.face/1 'joints'): the reference's lids belong to its own
+    # eyeballs; carried onto Marv's, the reference's eye rim lies 1-3 mm inside them
+    # (15 vertices a side on the female, H087), and the lids step then pushes that skin
+    # out along the radius and folds the outer canthus. So the rim's targets go onto the
+    # eyeball, as the lids step would put them, before the spline takes the skin along.
+    joints = {j["name"]: j for j in face.get("joints", [])}
+    eye_of = {"eye_hole_left": "LeftEye", "eye_hole_right": "RightEye"}
+    ball_of = {h: (joints[n]["center"], math.dist(joints[n]["center"], joints[n]["tail"]) + EYE_CLEAR_MM)
+               for h, n in eye_of.items() if n in joints}
+    balls = list(ball_of.values())
+    for name in ("lip_line",) + (("eye_hole_left", "eye_hole_right") if EYE_LOOPS_FROM_REFERENCE else ()):
+        loop_ids.update(loop_now(m, m.tags[name]))
         mine = [m.verts[v] for v in loop_now(m, m.tags[name])]
         theirs = [R[v] for v in rl[name]]
         a, b = chain_pairs(mine, theirs)
+        if name in ball_of:
+            c, r = ball_of[name]
+            b = [[c[k] + (q[k] - c[k]) * r / math.dist(q, c) for k in range(3)] for q in b]
         src += a
         dst += b
     lip = loop_now(m, m.tags["lip_line"])
@@ -397,6 +520,8 @@ def apply_reference(m, face, targets, *, thin_plate, loop_now, side_of, ref=None
     ears = set(m.tags.get("ear_left_cc", [])) | set(m.tags.get("ear_right_cc", []))
     neck_loop = loop_now(m, m.tags["neck_opening"]) if "neck_opening" in m.tags else []
     neck_d = ring_distance(nb, neck_loop, NECK_FADE_RINGS) if neck_loop else {}
+    eye_loops = [v for h in ("eye_hole_left", "eye_hole_right") for v in loop_now(m, m.tags[h])]
+    eye_d = {} if EYE_LOOPS_FROM_REFERENCE else ring_distance(nb, eye_loops, EYE_FADE_RINGS)
     S = Surface(R, ref["faces"])
     # reference weights: 0 on the skull part, rising over FACE_FADE_RINGS from the outer border
     rnb = _adjacency(len(R), ref["faces"][:ref["face_polygons"]])
@@ -436,11 +561,38 @@ def apply_reference(m, face, targets, *, thin_plate, loop_now, side_of, ref=None
         pick.add(i)
         if i in mir:
             pick.add(mir[i])
-    held = sorted(pick)
+    held = sorted(pick - loop_ids)   # a loop vertex is already a source of the spline
     fixed = set(held_landmarks)
-    f2 = thin_plate(src + [m.verts[i] for i in held], dst + [list(m.verts[i]) for i in held])
     before = [list(p) for p in m.verts]
-    m.verts = [f2(p) for p in m.verts]
+    # skin the spline puts inside an eyeball goes onto it as a further pair, and the
+    # spline is solved again, so the lid region comes out on the eyeball in one smooth
+    # move instead of being pushed out radially by the lids step (H087)
+    extra_s, extra_d, eye_rounds = [], [], []
+    for _ in range(EYE_SPLINE_ROUNDS):
+        f2 = thin_plate(src + extra_s + [before[i] for i in held],
+                        dst + extra_d + [list(before[i]) for i in held])
+        moved_to = [f2(p) for p in before]
+        taken = {tuple(p) for p in extra_s}
+        add = []
+        for i, q in enumerate(moved_to):
+            if i in bag or i in loop_ids or tuple(before[i]) in taken:
+                continue
+            for c, r in balls:
+                d = math.dist(q, c)
+                if 0.0 < d < r:
+                    add.append((i, [c[k] + (q[k] - c[k]) * r / d for k in range(3)]))
+                    break
+        eye_rounds.append(len(add))
+        if not add:
+            break
+        held_set = set(held)
+        for i, t in add:
+            if i in held_set:
+                held.remove(i)
+                held_set.discard(i)
+            extra_s.append(list(before[i]))
+            extra_d.append(t)
+    m.verts = moved_to
     step2 = max(math.dist(a, b) for a, b in zip(before, m.verts))
     # step 3: lay the skin on the reference
     nrm = vertex_normals(m.verts, m.faces)
@@ -453,6 +605,8 @@ def apply_reference(m, face, targets, *, thin_plate, loop_now, side_of, ref=None
             w *= min(1.0, max(0.0, (brow_y - p[1]) / BROW_FADE_MM))
         if i in neck_d:
             w *= neck_d[i] / NECK_FADE_RINGS
+        if i in eye_d:
+            w *= eye_d[i] / EYE_FADE_RINGS
         if w > 0.0:
             laid[i] = (q, w, d)
     base = [list(p) for p in m.verts]
@@ -484,13 +638,14 @@ def apply_reference(m, face, targets, *, thin_plate, loop_now, side_of, ref=None
     yz = (targets["zygion_left"][1] + targets["zygion_right"][1]) / 2
 
     sym_first = []
+    damp = {}
 
     def lay(alpha):
         new = [list(p) for p in base]
         for i, (q, w, d) in laid.items():
             p = base[i]
             lf = min(1.0, max(0.0, (yz - p[1]) / JAW_RAMP_MM))
-            wa = w * (1.0 - (1.0 - alpha) * lf)
+            wa = w * (1.0 - (1.0 - alpha) * lf) * damp.get(i, 1.0)
             new[i] = [p[k] + wa * (q[k] - p[k]) for k in range(3)]
         m.verts = new
         c = symmetrize(m, mir)
@@ -516,11 +671,31 @@ def apply_reference(m, face, targets, *, thin_plate, loop_now, side_of, ref=None
                     hi = mid
         alpha = lo
         lay(alpha)
+    # where the laid skin passes through itself (the reference's lid crease and nose base
+    # overhang the coarser mesh, H087), those faces and their neighbours follow the
+    # reference by half as much, round by round
+    laid_faces = [fi for fi, f in enumerate(m.faces) if any(v in laid for v in f) and not any(v in bag for v in f)]
+    back_off = []
+    for _ in range(BACK_OFF_ROUNDS):
+        pairs = overlapping_faces(m.verts, m.faces, laid_faces)
+        back_off.append(len(pairs))
+        if not pairs:
+            break
+        hit = {v for i, j in pairs for v in m.faces[i] + m.faces[j]}
+        hit |= {w for v in hit for w in nb[v]}
+        for v in hit:
+            if v in laid:
+                damp[v] = damp.get(v, 1.0) * 0.5
+        lay(alpha)
+    else:
+        back_off.append(len(overlapping_faces(m.verts, m.faces, laid_faces)))
     moved = [w * d for (q, w, d) in laid.values()]
     asym = sym_first[0] if sym_first else 0.0
     return {"reference": "ICT-FaceKit generic_neutral_mesh (MIT), data/ict_facekit",
             "pairs": len(src), "held": len(held), "loop_spline_max_move_mm": step2,
             "laid_vertices": len(moved), "laid_max_move_mm": max(moved) if moved else 0.0,
             "laid_mean_move_mm": sum(moved) / len(moved) if moved else 0.0,
-            "mouth_bag_vertices": len(bag), "lower_face_alpha": alpha, "symmetry_correction_mm": asym,
+            "mouth_bag_vertices": len(bag), "lower_face_alpha": alpha,
+            "overlap_back_off": back_off, "damped_vertices": len(damp),
+            "eyeball_spline_pairs": eye_rounds, "symmetry_correction_mm": asym,
             "alpha_tried": tried}

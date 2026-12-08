@@ -97,3 +97,34 @@ def test_pupils_stay_over_the_eye_holes(heads):
     sits behind the cornea (anatomy, not a miss), so only x and y are held."""
     (_, r), _ = heads
     assert max(r["pupil_xy_error_after_reference_mm"].values()) < 2.0   # H086 (2)
+
+
+def test_overlapping_faces_finds_two_quads_through_each_other():
+    # H087: a quad in z = 0 and one standing through it in x = 0
+    verts = [[-5, -5, 0], [5, -5, 0], [5, 5, 0], [-5, 5, 0],
+             [0, -2, -3], [0, 2, -3], [0, 2, 3], [0, -2, 3],
+             [20, -2, -3], [20, 2, -3], [20, 2, 3], [20, -2, 3]]
+    faces = [[0, 1, 2, 3], [4, 5, 6, 7], [8, 9, 10, 11]]
+    assert fr.overlapping_faces(verts, faces, [0, 1, 2]) == [(0, 1)]
+    # the control: the standing quad moved out to x = 20 is the third, which misses
+    assert fr.overlapping_faces(verts, faces, [0, 2]) == []
+
+
+def test_chain_pairs_keep_every_loop_vertex_and_land_on_the_other_loop():
+    src = [[30 + 10 * math.cos(a), 5 * math.sin(a), 0.0] for a in (2 * math.pi * k / 12 for k in range(12))]
+    dst = [[31 + 14 * math.cos(a) + 2 * math.sin(3 * a), 1 + 4 * math.sin(a), 0.0]
+           for a in (2 * math.pi * k / 40 for k in range(40))]
+    a, b = fr.chain_pairs(src, dst)
+    assert a == src and len(b) == len(src)
+    # every target lies on a segment of dst
+    def on_loop(p):
+        return min(math.dist(p, [q[0] + t * (r[0] - q[0]), q[1] + t * (r[1] - q[1]), 0.0])
+                   for q, r in zip(dst, dst[1:] + dst[:1]) for t in [k / 200 for k in range(201)])
+    assert max(on_loop(p) for p in b) < 0.1
+
+
+def test_the_eye_holes_stay_marvs_and_the_laid_skin_does_not_pass_through_itself(heads):
+    (_, r), _ = heads
+    ref = r["reference"]
+    assert not fr.EYE_LOOPS_FROM_REFERENCE   # H087: the reference's eyeballs are 30 mm, Marv's 24
+    assert ref["overlap_back_off"][-1] == 0
