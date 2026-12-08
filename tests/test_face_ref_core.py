@@ -158,3 +158,23 @@ def test_folded_faces_finds_a_quad_turned_over_its_neighbour():
     bent[4] = [1.5, 0, 0.8]         # bent 58 degrees: not a fold
     bent[5] = [1.5, 1, 0.8]
     assert fr.folded_faces(bent, faces) == []
+
+
+def test_chain_pairs_by_length_pair_halves_corner_to_corner():
+    # H090: a wavy, non-star loop (upper and lower half cross in front view) still pairs.
+    import math as _m
+    src = [[_m.cos(a) * 20, _m.sin(a) * 4, 0.0] for a in [2 * _m.pi * k / 24 for k in range(24)]]
+    dst = []
+    for k in range(40):
+        t = k / 20 if k <= 20 else (40 - k) / 20
+        x = -25 + 50 * t
+        y = (0.4 if k <= 20 else -0.4) + 1.2 * _m.sin(t * 9)   # halves cross: rays from the centre miss
+        dst.append([x, y, 1.0])
+    with pytest.raises(ValueError):
+        fr.chain_pairs(src, dst)
+    s, d = fr.chain_pairs_by_length(src, dst)
+    assert len(s) == len(src)
+    corner = max(range(len(s)), key=lambda i: s[i][0])
+    assert abs(d[corner][0] - 25) < 1e-9
+    top = max(range(len(s)), key=lambda i: s[i][1])     # the upper middle onto the upper half's middle
+    assert abs(d[top][0]) < 2.5 and d[top][1] > -0.8

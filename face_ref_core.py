@@ -456,6 +456,58 @@ def chain_pairs(src_pts, dst_pts, k=LOOP_RAYS):
     return out_s, out_d
 
 
+def _halves(pts):
+    """A closed lip loop cut at its corners (its least and greatest x) into its upper and
+    lower half, each running from the corner at least x to the other: [(points, cumulative
+    length normalised to 1)] upper first."""
+    n = len(pts)
+    i0 = min(range(n), key=lambda i: (pts[i][0], pts[i][1]))
+    i1 = max(range(n), key=lambda i: (pts[i][0], -pts[i][1]))
+    a = [pts[(i0 + k) % n] for k in range((i1 - i0) % n + 1)]
+    b = [pts[(i0 - k) % n] for k in range((i0 - i1) % n + 1)]
+    out = []
+    for h in (a, b):
+        c = [0.0]
+        for p, q in zip(h, h[1:]):
+            c.append(c[-1] + math.dist(p, q))
+        out.append((h, [x / c[-1] for x in c]))
+    my = lambda h: sum(p[1] for p in h[0][1:-1]) / max(1, len(h[0]) - 2)
+    return sorted(out, key=my, reverse=True)
+
+
+def _at(h, t):
+    pts, c = h
+    for k in range(1, len(c)):
+        if t <= c[k] or k == len(c) - 1:
+            u = (t - c[k - 1]) / ((c[k] - c[k - 1]) or 1.0)
+            u = min(1.0, max(0.0, u))
+            return [pts[k - 1][j] + u * (pts[k][j] - pts[k - 1][j]) for j in range(3)]
+    return list(pts[-1])
+
+
+def chain_pairs_by_length(src_pts, dst_pts):
+    """Corresponding points of two lip loops by length from corner to corner (H090): each
+    vertex of src (Marv's lip line) onto the point of dst's same half at the same fraction
+    of that half's length. The reference's contact ring, seen from the front, is not star
+    shaped about its centre (its upper and lower half cross where the lips meet), so
+    chain_pairs' rays miss it. A mirrored loop gives mirrored fractions."""
+    hs, hd = _halves(src_pts), _halves(dst_pts)
+    out_s, out_d = [], []
+    for (pts, c), d in zip(hs, hd):
+        for p, t in zip(pts, c):
+            out_s.append(list(p))
+            out_d.append(_at(d, t))
+    # the corners are in both halves: keep their first pair only
+    seen, S, D = set(), [], []
+    for p, q in zip(out_s, out_d):
+        if tuple(p) in seen:
+            continue
+        seen.add(tuple(p))
+        S.append(p)
+        D.append(q)
+    return S, D
+
+
 def reference_loops(ref):
     """{'lip_line', 'eye_hole_left', 'eye_hole_right'}: the face part's inner borders,
     named by the landmark nearest their centre."""
@@ -581,7 +633,8 @@ def apply_reference(m, face, targets, *, thin_plate, loop_now, side_of, ref=None
         loop_ids.update(loop_now(m, m.tags[name]))
         mine = [m.verts[v] for v in loop_now(m, m.tags[name])]
         theirs = [R[v] for v in rl[name]]
-        a, b = chain_pairs(mine, theirs)
+        a, b = (chain_pairs_by_length(mine, theirs) if name == "lip_line" and contact is not None
+                else chain_pairs(mine, theirs))
         if name in ball_of:
             c, r = ball_of[name]
             b = [[c[k] + (q[k] - c[k]) * r / math.dist(q, c) for k in range(3)] for q in b]
