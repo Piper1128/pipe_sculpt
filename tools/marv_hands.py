@@ -288,7 +288,7 @@ def join_hands(context, body, hands, cut_z, band, hand_faces, report):
     bm.free()
 
 
-def weight_hands(mesh, group_texts, doc, core, report, passes=3, factor=0.5):
+def weight_hands(mesh, group_texts, doc, core, report, passes=3, factor=0.5, by_tags=False):
     """Replace Heat's weights on the hand's own vertices with Marv's bone tags.
 
     group_texts: Marv OBJs with bone groups (`exterior ... fingers` meshed around each
@@ -314,10 +314,17 @@ def weight_hands(mesh, group_texts, doc, core, report, passes=3, factor=0.5):
     kd.balance()
 
     me = mesh.data
-    mark = me.attributes.get(HAND_ATTR)
-    if mark is None:
-        raise RuntimeError(f"the mesh has no '{HAND_ATTR}' attribute (join_hands marks it)")
-    region = [i for i in range(len(me.vertices)) if mark.data[i].value]
+    if by_tags:
+        # H095: no welded hand (MakeHuman's body has its own): the region is every vertex
+        # whose nearest tagged vertex is a finger's or a hand's
+        hands = {core.UNITY_TO_PIPESCULPT.get(f"{S}Hand") for S in ("Left", "Right")}
+        region = [i for i in range(len(me.vertices))
+                  if (lambda t: finger_of(t) or t in hands)(names[kd.find(me.vertices[i].co)[1]])]
+    else:
+        mark = me.attributes.get(HAND_ATTR)
+        if mark is None:
+            raise RuntimeError(f"the mesh has no '{HAND_ATTR}' attribute (join_hands marks it)")
+        region = [i for i in range(len(me.vertices)) if mark.data[i].value]
     gname = {g.index: g.name for g in mesh.vertex_groups}
     weights = [{gname[g.group]: g.weight for g in v.groups if g.weight > 0.0} for v in me.vertices]
     tags, dist = {}, []

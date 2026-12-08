@@ -151,3 +151,24 @@ def test_marv_groups_take_the_nearest_bone():
     V = [[0, 50, 0], [1, 50, 0], [0, 51, 0], [-50, -200, 0], [-49, -200, 0], [-50, -199, 0]]
     F = [[0, 1, 2], [3, 4, 5]]
     assert mb.marv_groups(V, F, joints) == ["Hips", "LeftUpperLeg"]
+
+
+def test_bones_give_each_finger_three_phalanges_and_the_control_none():
+    B = {b[0]: b for b in mb.bones()}
+    for s in "lr":
+        assert B[f"hand.{s}"][2] == f"{s}-finger-3-1"
+        for k in range(1, 6):
+            assert [B[f"f{k}{i}.{s}"][1:] for i in (1, 2, 3)] == [
+                (f"{s}-finger-{k}-1", f"{s}-finger-{k}-2", f"hand.{s}"),
+                (f"{s}-finger-{k}-2", f"{s}-finger-{k}-3", f"f{k}1.{s}"),
+                (f"{s}-finger-{k}-3", f"{s}-finger-{k}-4", f"f{k}2.{s}")]
+    old = {b[0]: b for b in mb.bones(fingers=False)}
+    assert not [n for n in old if n[:2] in {f"f{k}" for k in range(1, 6)}]   # control: no finger bones
+    assert old["hand.l"][2] == "l-finger-3-2"
+
+
+def test_marv_tip_continues_the_distal_by_makehumans_ratio():
+    MJ = {"LeftIndexIntermediate": [0.0, 0.0, 0.0], "LeftIndexDistal": [0.0, -20.0, 0.0]}
+    JP = {f"l-finger-2-{i}": [0.0, -y, 0.0] for i, y in ((2, 0.0), (3, 25.0), (4, 45.0))}
+    # MakeHuman's distal 20 over its middle 25: Marv's tip 0.8 x his middle (20) past his distal
+    assert mb.marv_tip(MJ, "Left", "Index", JP, "l", 2) == pytest.approx([0.0, -36.0, 0.0])

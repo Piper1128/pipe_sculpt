@@ -28,15 +28,33 @@ DM_TO_MM = 100.0
 REF_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "makehuman")
 
 # step 1 (tools/mh_body.py): MakeHuman's bones, (name, head joint, tail joint, parent)
-BONES = [("spine", "pelvis", "neck", None), ("head", "neck", "head-2", "spine")]
-for _s in "lr":
-    BONES += [(f"clav.{_s}", f"{_s}-clavicle", f"{_s}-shoulder", "spine"),
-              (f"uarm.{_s}", f"{_s}-shoulder", f"{_s}-elbow", f"clav.{_s}"),
-              (f"farm.{_s}", f"{_s}-elbow", f"{_s}-hand", f"uarm.{_s}"),
-              (f"hand.{_s}", f"{_s}-hand", f"{_s}-finger-3-2", f"farm.{_s}"),
-              (f"thigh.{_s}", f"{_s}-upper-leg", f"{_s}-knee", "spine"),
-              (f"shin.{_s}", f"{_s}-knee", f"{_s}-ankle", f"thigh.{_s}"),
-              (f"foot.{_s}", f"{_s}-ankle", f"{_s}-foot-2", f"shin.{_s}")]
+FINGERS = ("Thumb", "Index", "Middle", "Ring", "Little")   # MakeHuman's finger-1 .. finger-5
+PHALANGES = ("Proximal", "Intermediate", "Distal")          # MakeHuman's joints k-1, k-2, k-3
+
+
+def bones(fingers=True):
+    """MakeHuman's bones. fingers (H095): each finger's three phalanges as bones, MakeHuman's
+    finger-k-i to finger-k-(i+1) (k-4 is the tip), and the hand to the middle finger's
+    knuckle; without them (H093, H094) the hand runs to the middle finger's k-2 and carries
+    the fingers whole."""
+    B = [("spine", "pelvis", "neck", None), ("head", "neck", "head-2", "spine")]
+    for s in "lr":
+        B += [(f"clav.{s}", f"{s}-clavicle", f"{s}-shoulder", "spine"),
+              (f"uarm.{s}", f"{s}-shoulder", f"{s}-elbow", f"clav.{s}"),
+              (f"farm.{s}", f"{s}-elbow", f"{s}-hand", f"uarm.{s}"),
+              (f"hand.{s}", f"{s}-hand", f"{s}-finger-3-{1 if fingers else 2}", f"farm.{s}"),
+              (f"thigh.{s}", f"{s}-upper-leg", f"{s}-knee", "spine"),
+              (f"shin.{s}", f"{s}-knee", f"{s}-ankle", f"thigh.{s}"),
+              (f"foot.{s}", f"{s}-ankle", f"{s}-foot-2", f"shin.{s}")]
+        if fingers:
+            for k in range(1, 6):
+                for i in range(1, 4):
+                    B.append((f"f{k}{i}.{s}", f"{s}-finger-{k}-{i}", f"{s}-finger-{k}-{i + 1}",
+                              f"f{k}{i - 1}.{s}" if i > 1 else f"hand.{s}"))
+    return B
+
+
+BONES = bones()
 CLAV_SHARE = 1.0 / 3.0     # assumed: the clavicle takes a third of the arm's lowering
                            # (scapulohumeral rhythm 2:1); MakeHuman's arms hang 40 deg out
 SIDE = {"l": "Left", "r": "Right"}   # MakeHuman's l is the subject's left, as Marv's Left
@@ -169,6 +187,17 @@ def _along(p, h, t):
     return _dot(_sub(p, h), _mul(a, 1 / _norm(a)))
 
 
+def marv_tip(MJ, S, F, JP, s, k):
+    """Marv's fingertip, which mv-cli does not give: past his distal joint along the
+    intermediate-to-distal direction, by MakeHuman's distal length scaled as the two
+    middle phalanges (assumed, H095)."""
+    a, b = MJ[f"{S}{F}Intermediate"], MJ[f"{S}{F}Distal"]
+    d = _sub(b, a)
+    mh_mid = _norm(_sub(JP[f"{s}-finger-{k}-3"], JP[f"{s}-finger-{k}-2"]))
+    mh_dist = _norm(_sub(JP[f"{s}-finger-{k}-4"], JP[f"{s}-finger-{k}-3"]))
+    return _add(b, _mul(d, mh_dist / mh_mid))
+
+
 def bone_map(verts, weights, JP, MJ, foot_length, crotch_y=None, head_shift=None):
     """MakeHuman's posed body (Marv's frame) onto Marv's joints MJ: one carrier per bone,
     blended by the vertex's weights. crotch_y: Marv's crotch height; the spine's and the
@@ -195,8 +224,18 @@ def bone_map(verts, weights, JP, MJ, foot_length, crotch_y=None, head_shift=None
         T[f"clav.{s}"] = segment(cl, JP[f"{s}-shoulder"], T["spine"](cl), MJ[f"{S}UpperArm"])
         T[f"uarm.{s}"] = segment(JP[f"{s}-shoulder"], JP[f"{s}-elbow"], MJ[f"{S}UpperArm"], MJ[f"{S}LowerArm"])
         T[f"farm.{s}"] = segment(JP[f"{s}-elbow"], JP[f"{s}-hand"], MJ[f"{S}LowerArm"], MJ[f"{S}Hand"])
-        T[f"hand.{s}"] = segment(JP[f"{s}-hand"], JP[f"{s}-finger-3-2"], MJ[f"{S}Hand"],
-                                 MJ[f"{S}MiddleIntermediate"])
+        if any(f"f11.{s}" in w for w in weights):
+            # H095: the palm to the middle knuckle, each phalanx onto Marv's
+            T[f"hand.{s}"] = segment(JP[f"{s}-hand"], JP[f"{s}-finger-3-1"], MJ[f"{S}Hand"],
+                                     MJ[f"{S}MiddleProximal"])
+            for k, F in enumerate(FINGERS, start=1):
+                ends = [MJ[f"{S}{F}{p}"] for p in PHALANGES] + [marv_tip(MJ, S, F, JP, s, k)]
+                for i in range(1, 4):
+                    T[f"f{k}{i}.{s}"] = segment(JP[f"{s}-finger-{k}-{i}"], JP[f"{s}-finger-{k}-{i + 1}"],
+                                                ends[i - 1], ends[i])
+        else:
+            T[f"hand.{s}"] = segment(JP[f"{s}-hand"], JP[f"{s}-finger-3-2"], MJ[f"{S}Hand"],
+                                     MJ[f"{S}MiddleIntermediate"])
         th = (JP[f"{s}-upper-leg"], JP[f"{s}-knee"], MJ[f"{S}UpperLeg"], MJ[f"{S}LowerLeg"])
         T[f"thigh.{s}"] = segment(*th, knot(*th))
         T[f"shin.{s}"] = segment(JP[f"{s}-knee"], JP[f"{s}-ankle"], MJ[f"{S}LowerLeg"], MJ[f"{S}Foot"])

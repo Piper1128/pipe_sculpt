@@ -40,7 +40,7 @@ def overlaps(verts, faces):
     return sum(1 for a, b in tree.overlap(tree) if a < b and not set(faces[a]) & set(faces[b]))
 
 
-def pose(V, F, J, arms_deg, legs_deg, clav_share):
+def pose(V, F, J, arms_deg, legs_deg, clav_share, fingers=True):
     """Step 1: MakeHuman's body (mm, its frame) posed as Marv; posed vertices, weights by
     bone, unweighted count and the joints carried by their bones."""
     import bpy
@@ -55,7 +55,7 @@ def pose(V, F, J, arms_deg, legs_deg, clav_share):
     bpy.context.scene.collection.objects.link(ao)
     bpy.context.view_layer.objects.active = ao
     bpy.ops.object.mode_set(mode="EDIT")
-    for name, h, t, parent in mb.BONES:
+    for name, h, t, parent in mb.bones(fingers):
         e = arm.edit_bones.new(name)
         e.head, e.tail = Vector(J[h]), Vector(J[t])
         if parent:
@@ -160,6 +160,8 @@ def main():
                          "(male: 0, 38.8, -44.2 mm; seam bend 127 deg, so off by default)")
     ap.add_argument("--face", help="H094: marv.face/1 (the junction plane through throat and nape)")
     ap.add_argument("--clav-share", type=float, default=mb.CLAV_SHARE)
+    ap.add_argument("--no-finger-bones", action="store_true",
+                    help="H095 control: the hand carries MakeHuman's fingers whole (H093, H094)")
     a = ap.parse_args(args_after_dashes())
     rep = {"args": vars(a)}
     try:
@@ -176,13 +178,26 @@ def main():
     arms = jd["arms_out_deg"] if a.arms_deg is None else a.arms_deg
     legs = jd["legs_out_deg"] if a.legs_deg is None else a.legs_deg
     rep["mh_rest_overlaps"] = None
-    posed, W, unw, JP = pose(V, F, J, arms, legs, a.clav_share)
+    posed, W, unw, JP = pose(V, F, J, arms, legs, a.clav_share, not a.no_finger_bones)
     rep["mh_rest_overlaps"] = overlaps(V, F)
     rep.update(arms_deg=arms, legs_deg=legs, pose_drop=drop, unweighted=unw)
     Vm, Fm, JPm = mb.to_marv(posed, F, JP, JP["l-upper-leg"][2])
     crotch = None if a.no_crotch_knot else Q["crotch_height"]
     Vb, heel = mb.bone_map(Vm, W, JPm, MJ, Q["foot_length"], crotch)
     rep["mh_heel_to_toe_mm"] = heel
+    # H095: MakeHuman's finger joints (k-1..k-3) carried as the hand's or the phalanx's own
+    # points, against Marv's (the knuckles land on his joints, or not)
+    fb = not a.no_finger_bones
+    pts, ws, want = [], [], []
+    for s_, S in mb.SIDE.items():
+        for k, Fn in enumerate(mb.FINGERS, start=1):
+            for i, ph in enumerate(mb.PHALANGES, start=1):
+                pts.append(JPm[f"{s_}-finger-{k}-{i}"])
+                ws.append({f"f{k}{i}.{s_}" if fb else f"hand.{s_}": 1.0})
+                want.append(MJ[f"{S}{Fn}{ph}"])
+    Vj, _ = mb.bone_map(list(Vm) + pts, list(W) + ws, JPm, MJ, Q["foot_length"], crotch)
+    err = sorted(math.dist(p, q) for p, q in zip(Vj[len(Vm):], want))
+    rep["finger_joint_error_mm"] = [round(err[-1], 2), round(err[len(err) // 2], 2)]
     rep["before"] = table(mb.measure(Vb, Fm, MJ, Q))
     neck = None
     if a.neck_head:
