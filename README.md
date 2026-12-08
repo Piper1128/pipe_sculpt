@@ -368,6 +368,11 @@ sampled at the upper edge's vertices (no `eye_profile`); `lid_gap_at_centre` /
 0 overlapping pairs at rest and under jawOpen, lids 0.02 / 0.06 mm apart at the eye's centre
 and at most 0.86 mm along the opening, pupils within 0.8 mm, lips 5.8 / 4.7 mm apart at rest.
 Refuted on the eyes shut: the lid edges' faces pass through each other, 14 pairs a body.
+Marv lab H088: `FACE_LEVELS` 2, two Catmull-Clark passes over the cage (`--levels 1` is H087's
+head); `edge_point_levels` carries the loops through both; step 2's spline takes every
+max(7, ceil(n/400))-th held vertex. About 190 s a head. Male: face median to ICT 1.19 mm
+(1.51 at one pass). Refuted on the female: (14) lengthens, the lower face stops at 0.445 of
+the way, 28 overlaps under jawOpen; the eye shapes turn 1-4 faces (EYE_RINGS is in rings).
 Nose, mouth and eye depth and every blendshape's size have no ANSUR II dimension; they are assumed.
 
 Marv's example files (`joints-male.json`, `joints-female.json`, marv 703fd3f; up +Y,
