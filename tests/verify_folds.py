@@ -46,6 +46,9 @@ from mathutils.bvhtree import BVHTree
 POSES = ["upper_arm.L:z:60", "upper_arm.L:x:-60", "forearm.L:x:-100"]
 DIR = np.array([1.0, 0.0123, 0.0071])   # parity ray: nearly +x, off every axis
 DIR /= np.linalg.norm(DIR)
+# Three rays for the majority (inside()): nearly +x, nearly +y, nearly -z.
+RAYS = [DIR] + [r / np.linalg.norm(r) for r in (np.array([0.0071, 1.0, 0.0123]),
+                                                   np.array([0.0123, 0.0071, -1.0]))]
 
 
 def to_fbx_frame(co):
@@ -134,9 +137,7 @@ def skin(P, W, names, moved, R, pivot):
     return (1 - w) * P + w * turned
 
 
-def inside(points, V, F):
-    t = BVHTree.FromPolygons([Vector(p) for p in V], F.tolist(), all_triangles=True)
-    d = Vector(DIR)
+def _parity(t, points, d):
     out = np.zeros(len(points), bool)
     for i, p in enumerate(points):
         # mathutils is float32: step 1e-3 cm past each hit, or the ray
@@ -150,6 +151,19 @@ def inside(points, V, F):
             o = hit + d * 1e-3
         out[i] = n % 2 == 1
     return out
+
+
+def inside(points, V, F):
+    """Inside by ray parity along RAYS rays, decided by the majority.
+
+    One ray alone lied (Marv lab errata 0013, 2026-12-08): on H069's FBX all five
+    rest 'inside' points were outside along five other rays. Two causes were
+    seen: a ray grazing a triangle met it twice (the 1e-3 cm step stayed within
+    float32 of its plane), and a ray leaving a finger found no exit. A point is
+    inside only when most rays say so."""
+    t = BVHTree.FromPolygons([Vector(p) for p in V], F.tolist(), all_triangles=True)
+    votes = sum(_parity(t, points, Vector(d)).astype(int) for d in RAYS)
+    return votes * 2 > len(RAYS)
 
 
 def main():
