@@ -345,6 +345,17 @@ gliding 10 mm forward and 4 mm down (`JAW_OPEN_DEG`, `JAW_GLIDE_MM`, `JAW_GLIDE_
 assumed). The shapes' report counts head faces outside the mouth that pass through each
 other (`self_overlap_rest`, `self_overlap_jaw_open`, bpy BVHTree) and the menton's weight.
 Both Marv bodies: jawOpen turns 2 faces by the mouth, 0 overlapping pairs.
+Marv lab H086: `face_ref_core.apply_reference` (called by `build_head`, `reference=True`;
+`tools/face_head.py --no-reference` gives H085's head byte for byte) lays the face between
+Marv's landmarks on ICT-FaceKit's neutral head (MIT; `data/ict_facekit/`, cut by
+`tools/ict_reference.py`, LICENSE beside it) carried by a spline onto Marv's vertex, menton,
+sellion, pupils and zygia: the eye holes and the lip line onto ICT's borders (rays from each
+loop's centre), the skin along its normals with six relax rounds, the two sides set to their
+mirror mean; the lower face backs off if (13) or (14) would miss (2.5 / 4.5 %). Both bodies:
+cheeks and nose within 0.7 mm of ICT, (46) +0.25 %, (13) +1.5 / +2.5 %, (14) +3.5 / +3.3 %.
+Refuted on the male's lips (6 overlapping pairs at rest: the mouth bag does not follow the
+lay) and on blink (the rims stop 2.1 / 1.0 mm apart on ICT's taller lid opening).
+`apply_lids` now takes a ring's move only from earlier rings.
 Nose, mouth and eye depth and every blendshape's size have no ANSUR II dimension; they are assumed.
 
 Marv's example files (`joints-male.json`, `joints-female.json`, marv 703fd3f; up +Y,
