@@ -78,6 +78,30 @@ def arkit_from_ict(deltas):
     return out
 
 
+EXPR_NECK_FADE_RINGS = 12   # assumed (H099 development, male: 3/6 rings fold the throat at jawOpen, 20 cuts
+                            # the chin's drop 7 %): an expression's move fades to 0 at the neck opening
+
+
+def fade_at_opening(n, faces, opening, deltas, rings=EXPR_NECK_FADE_RINGS):
+    """H099: {name: {vertex: (dx, dy, dz)}} with each move scaled by a smoothstep of its ring
+    from the neck opening (0 on the opening, 1 from `rings` rings on): the ring sewn to the
+    body stays where the body's side of the seam is. ICT's neck is part of its face and its
+    expressions move the throat (H098: jawOpen 17.6 mm on the opening)."""
+    if rings <= 0:
+        return {nm: dict(d) for nm, d in deltas.items()}
+    ring = fr.ring_distance(fr._adjacency(n, faces), opening, rings)
+    out = {}
+    for nm, d in deltas.items():
+        dd = {}
+        for v, x in d.items():
+            t = min(1.0, ring.get(v, rings) / rings)
+            w = t * t * (3.0 - 2.0 * t)
+            if w > 0.0:
+                dd[v] = tuple(w * c for c in x)
+        out[nm] = dd
+    return out
+
+
 def _pick(V, pred, key):
     return max((i for i, p in enumerate(V[:HEAD_VERTS]) if pred(p)), key=lambda i: key(V[i]))
 
@@ -468,6 +492,7 @@ def build(face, ref=None, pairs=True, eyes=True, cranium=True, ears=True, neck=F
             carried = m.carried
         # face_core.write_obj's tags, which tools/marv_face.py reads (lips, eye holes)
         report["tags"] = {k: m.tags[k] for k in ("lip_line", "eye_hole_left", "eye_hole_right")}
+        report["neck_opening"] = list(m.tags["neck_opening"])
         report["mesh"] = fc.topology(m)
         report["inconsistent_edges"] = fc.inconsistent_edges(m)
     if names_c:

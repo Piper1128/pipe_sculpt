@@ -154,3 +154,21 @@ def test_clip_carries_an_expression_with_the_cut():
     c2 = [[p[k] + off[k] for k in range(3)] for p in verts]
     v2, _, _ = fi.clip_below(verts, faces, (0.0, 0.0, 0.0), (0.0, 0.0, 1.0), range(len(faces)), carry=[c2])
     assert all(math.dist([v2[i][k] + off[k] for k in range(3)], c2[i]) < 1e-9 for i in range(len(v2)))
+
+
+def test_expressions_fade_to_nothing_at_the_neck_opening():
+    """H099: a move is 0 on the opening, rises without falling back, and is whole from
+    `rings` rings on. Control: rings 0 leaves the opening's move as it was."""
+    n, rows = 8, 8
+    verts = [[10.0 * math.cos(2 * math.pi * i / n), 10.0 * math.sin(2 * math.pi * i / n), float(z)]
+             for z in range(rows) for i in range(n)]
+    faces = [[r * n + i, r * n + (i + 1) % n, (r + 1) * n + (i + 1) % n, (r + 1) * n + i]
+             for r in range(rows - 1) for i in range(n)]
+    opening = list(range(n))
+    d = {"jawOpen": {v: (0.0, -2.0, 0.0) for v in range(len(verts))}}
+    out = fi.fade_at_opening(len(verts), faces, opening, d, rings=4)["jawOpen"]
+    assert all(v not in out for v in opening)
+    col = [out.get(r * n, (0.0, 0.0, 0.0))[1] for r in range(rows)]
+    assert all(a >= b for a, b in zip(col, col[1:])) and col[4] == -2.0 and col[7] == -2.0 and -2.0 < col[2] < 0.0
+    same = fi.fade_at_opening(len(verts), faces, opening, d, rings=0)["jawOpen"]
+    assert same[0] == (0.0, -2.0, 0.0)
