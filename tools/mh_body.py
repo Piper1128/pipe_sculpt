@@ -151,6 +151,9 @@ def main():
     ap.add_argument("--arms-deg", type=float, help="instead of the joints' arms_out_deg (control)")
     ap.add_argument("--legs-deg", type=float, help="instead of the joints' legs_out_deg (control)")
     ap.add_argument("--no-crotch-knot", action="store_true", help="the bones' stretch uniform (control)")
+    ap.add_argument("--neck-head", help="H094: the head OBJ (ict_head.py --neck --neck-cut-only --neck-offset -24) "
+                    "whose section in the junction plane the neck is fitted to")
+    ap.add_argument("--face", help="H094: marv.face/1 (the junction plane through throat and nape)")
     ap.add_argument("--clav-share", type=float, default=mb.CLAV_SHARE)
     a = ap.parse_args(args_after_dashes())
     rep = {"args": vars(a)}
@@ -175,8 +178,18 @@ def main():
     Vb, heel = mb.bone_map(Vm, W, JPm, MJ, Q["foot_length"], None if a.no_crotch_knot else Q["crotch_height"])
     rep["mh_heel_to_toe_mm"] = heel
     rep["before"] = table(mb.measure(Vb, Fm, MJ, Q))
+    neck = None
+    if a.neck_head:
+        nk = json.load(open(a.face))["neck"]
+        p0, n0 = mb.junction_plane(nk)
+        hv, hf = mb.read_obj(a.neck_head)
+        neck = (hv, hf, p0, n0)
+        ring = mb.neck_ring(hv, hf, p0, n0)
+        rep["neck_gap_before_mm"] = [round(x, 2) for x in mb.neck_gap(Vb, Fm, ring, p0, n0)]
     Vf, rounds = mb.fit_sections(Vb, Fm, MJ, Q, a.iterations, dense=not a.no_dense, crotch_r=a.crotch_r,
-                                 log=lambda s: print(s, flush=True))
+                                 log=lambda s: print(s, flush=True), neck=neck)
+    if neck is not None:
+        rep["neck_gap_mm"] = [round(x, 2) for x in mb.neck_gap(Vf, Fm, ring, p0, n0)]
     m = mb.measure(Vf, Fm, MJ, Q)
     rep["after"] = table(m)
     rep["rounds_worst_girth"] = [round(x, 5) for x in rounds]
@@ -185,12 +198,18 @@ def main():
     rep["topology"] = mb.topology(Fm)
     rep["overlaps"] = overlaps(Vf, Fm)
     rep["verts"] = len(Vf)
+    groups = mb.marv_groups(Vf, Fm, jd["joints"])
+    rep["groups"] = {g: groups.count(g) for g in sorted(set(groups))}
     with open(a.out, "w") as fh:
         fh.write("o MarvMakeHuman\n")
         for p in Vf:
             fh.write("v %.4f %.4f %.4f\n" % tuple(p))
-        for g in Fm:
-            fh.write("f " + " ".join(str(i + 1) for i in g) + "\n")
+        # faces by Marv bone, as mv-cli's body OBJ (marv_import_core needs the groups)
+        for name in sorted(set(groups)):
+            fh.write("g %s\n" % name)
+            for g, b in zip(Fm, groups):
+                if b == name:
+                    fh.write("f " + " ".join(str(i + 1) for i in g) + "\n")
     if a.report:
         json.dump(rep, open(a.report, "w"), indent=1)
     print("unweighted %d, worst girth %.2f %%, crotch %+.2f %%, overlaps %d (MakeHuman's own %d), %s"

@@ -51,6 +51,9 @@ HELD_EVERY = 40            # every 40th vertex of the head, the feet and the han
 HAND_HELD_MM = 120.0
 HEAD_OVER_NECK_MM = 30.0
 ITERATIONS = 5
+NECK_PER_SECTION = 48     # assumed: points of the neck's section moved onto the head's opening (H094)
+NECK_OFFSETS_MM = (0.0,)  # assumed (H094): planes parallel to the junction where the
+                          # neck takes the head's own neck's section, so the seam has its slope too
 # limb stations: (bone head, bone tail, t along the bone, ANSUR quantity, horizontal cut)
 LIMB = [("UpperLeg", "LowerLeg", None, "thigh_circumference", True),
         ("UpperLeg", "LowerLeg", 0.85, "lower_thigh_circumference", False),
@@ -419,12 +422,75 @@ def _pairs(V, F, MJ, Q, per, dense, crotch_r):
     return pairs
 
 
-def _held(V, MJ):
-    """Marv's joints, and every HELD_EVERY-th vertex of the head (over the neck), the feet
-    (under the ankle) and the hands (within HAND_HELD_MM of the wrist, under it)."""
-    H = [np.asarray(p, float) for p in MJ.values()]
+def junction_plane(neck):
+    """marv.face/1's junction plane: through the throat and the nape, holding the x axis
+    (as face_ict_core.neck_opening); the normal points up."""
+    T, B = neck["throat"], neck["nape"]
+    n = np.array([0.0, -(B[2] - T[2]), B[1] - T[1]])
+    if n[1] < 0:
+        n = -n
+    return np.asarray(T, float), n / np.linalg.norm(n)
+
+
+def neck_ring(verts, faces, p0, n):
+    """The head's neck where the junction plane (p0, n) cuts it, ordered by angle about its
+    centre in the plane. The head must reach under the plane (tools/ict_head.py --neck
+    --neck-cut-only --neck-offset < 0)."""
+    s = section(np.asarray(verts, float), faces, p0, n)
+    R = s["points"]
+    u, v = frame(n)
+    C = R.mean(0)
+    return R[np.argsort(np.arctan2((R - C) @ v, (R - C) @ u))]
+
+
+def _on_polygon(R, C, u, v, a):
+    """Where the ray from C at angle a (in the plane u, v) meets the closed polygon R."""
+    d = math.cos(a) * u + math.sin(a) * v
+    best = None
+    for i in range(len(R)):
+        p, q = R[i] - C, R[(i + 1) % len(R)] - C
+        # solve t*d = p + s*(q - p) in the plane's coordinates
+        M = np.array([[d @ u, -(q - p) @ u], [d @ v, -(q - p) @ v]])
+        if abs(np.linalg.det(M)) < 1e-12:
+            continue
+        t, s_ = np.linalg.solve(M, np.array([p @ u, p @ v]))
+        if t > 0 and -1e-9 <= s_ <= 1 + 1e-9 and (best is None or t < best):
+            best = t
+    return C + best * d
+
+
+def _neck_pairs(V, F, ring, p0, n, per):
+    """H094: MakeHuman's neck, cut by the junction plane, onto the head's opening: each
+    point of the section to where the ray from the opening's centre at the point's angle
+    (about the section's own centre) meets the opening."""
+    n = np.asarray(n, float) / np.linalg.norm(n)
+    s = section(V, F, p0, n)
+    u, v = frame(n)
+    P, C = _sample(s["points"], NECK_PER_SECTION, u, v)
+    Cr = ring.mean(0)
+    return [(x, _on_polygon(ring, Cr, u, v, math.atan2((x - C) @ v, (x - C) @ u))) for x in P]
+
+
+def neck_gap(V, F, ring, p0, n):
+    """The largest and median distance from the body's section in the junction plane to the
+    head's opening (mm): the seam's width before it is bridged."""
+    n = np.asarray(n, float) / np.linalg.norm(n)
+    P = section(np.asarray(V, float), F, p0, n)["points"]
+    A, B = ring, np.roll(ring, -1, axis=0)       # the opening's edges
+    D = B - A
+    t = np.clip(((P[:, None] - A[None]) * D[None]).sum(2) / np.maximum((D * D).sum(1), 1e-12)[None], 0, 1)
+    d = np.linalg.norm(P[:, None] - (A[None] + t[..., None] * D[None]), axis=2).min(1)
+    return float(d.max()), float(np.median(d))
+
+
+def _held(V, MJ, head=True):
+    """Marv's joints, and every HELD_EVERY-th vertex of the head (over the neck; head=False:
+    neither the head nor the joints above the neck), the feet (under the ankle) and the hands
+    (within HAND_HELD_MM of the wrist, under it)."""
+    top = MJ["Neck"][1] + HEAD_OVER_NECK_MM
+    H = [np.asarray(p, float) for p in MJ.values() if head or p[1] <= MJ["Neck"][1]]
     ys = V[:, 1]
-    sel = np.where((ys > MJ["Neck"][1] + HEAD_OVER_NECK_MM) | (ys < MJ["LeftFoot"][1] - 10))[0][::HELD_EVERY]
+    sel = np.where(((ys > top) if head else np.zeros(len(V), bool)) | (ys < MJ["LeftFoot"][1] - 10))[0][::HELD_EVERY]
     for S in ("Left", "Right"):
         hd = np.asarray(MJ[f"{S}Hand"], float)
         d = np.linalg.norm(V - hd, axis=1)
@@ -457,14 +523,22 @@ def thin_plate(src, dst):
 
 
 def fit_sections(verts, faces, MJ, Q, iterations=ITERATIONS, per=PER_SECTION, dense=True, crotch_r=CROTCH_R_MM,
-                 log=None):
-    """Step 3. Returns the vertices and, per round, the worst girth's |mesh/ANSUR - 1|."""
+                 log=None, neck=None):
+    """Step 3. Returns the vertices and, per round, the worst girth's |mesh/ANSUR - 1|.
+    neck (H094): (head verts, head faces, p0, n), the head reaching under the junction plane
+    (p0, n): the neck's sections at NECK_OFFSETS_MM from the plane go onto the head's own there,
+    and MakeHuman's head is not held (it is cut away)."""
     V = np.asarray(verts, float)
     rounds = []
     for it in range(iterations):
         rounds.append(worst_girth(measure(V, faces, MJ, Q)))
         pairs = _pairs(V, faces, MJ, Q, per, dense, crotch_r)
-        H = _held(V, MJ)
+        if neck is not None:
+            head_v, head_f, p0, n = neck
+            for off in NECK_OFFSETS_MM:
+                q = p0 + off * n
+                pairs += _neck_pairs(V, faces, neck_ring(head_v, head_f, q, n), q, n, per)
+        H = _held(V, MJ, head=neck is None)
         keep = {}
         for p, q in [(p, q) for p, q in pairs] + [(h, h) for h in H]:
             keep.setdefault(tuple(np.round(p, 3)), (p, q))  # a point twice makes the system singular
@@ -479,6 +553,37 @@ def fit_sections(verts, faces, MJ, Q, iterations=ITERATIONS, per=PER_SECTION, de
 
 
 # ---------------------------------------------------------------- the mesh
+
+def marv_groups(verts, faces, joints):
+    """Each face's Marv bone, for the OBJ's `g` groups (marv_import_core reads a vertex's bone
+    from its faces' groups; with HEAT weights only GTR Tags use it): the bone whose segment
+    is nearest the face's centre. A bone's segment runs from its joint to its tail, else to
+    its children's mean, else it is the joint alone. joints: mv-cli's joints list."""
+    J = {j["name"]: j for j in joints}
+    kids = {}
+    for j in joints:
+        if j.get("parent"):
+            kids.setdefault(j["parent"], []).append(j["center"])
+    names, A, B = [], [], []
+    for n, j in J.items():
+        t = j.get("tail") or ([sum(c[k] for c in kids[n]) / len(kids[n]) for k in range(3)] if n in kids else j["center"])
+        names.append(n)
+        A.append(j["center"])
+        B.append(t)
+    A, B = np.asarray(A, float), np.asarray(B, float)
+    D = B - A
+    L2 = np.maximum((D * D).sum(1), 1e-12)
+    V = np.asarray(verts, float)
+    C = np.array([V[f].mean(0) for f in faces])
+    out = []
+    for i in range(0, len(C), 2000):
+        c = C[i:i + 2000, None, :]
+        t = np.clip(((c - A) * D).sum(2) / L2, 0.0, 1.0)
+        d = np.linalg.norm(c - (A + t[..., None] * D), axis=2)
+        out += [names[k] for k in d.argmin(1)]
+    return out
+
+
 
 def edge_use(faces):
     """{edge: faces using it} and the edges used in the same direction twice (turned faces)."""
