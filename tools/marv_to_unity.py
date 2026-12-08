@@ -15,12 +15,17 @@ Options:
     --weights METHOD     HEAT (default) or GTR: Generate Rig's skin weights. HEAT is
                          the default here because GTR Tags tear Marv bodies at
                          shoulder and hip (tests/verify_stretch.py)
+    --heat-scale S       bone heat's world scale (default rigging.HEAT_SCALE, 1000: Blender's
+                         cotangent weight is 0 under FLT_EPSILON in world units; Marv lab H092)
     --report PATH        write the measured report as JSON
     --fixture DIR        write tests/marv_fixture.py's body to DIR first and use it
     --fixture-drop NAME  leave a bone out of the fixture (repeatable)
     --box-mesh MM        no OBJ yet: write one axis-aligned box per joint (head..tail,
                          grown by MM in the file's unit) and use it. Tests the joints
                          and the chain, not a body.
+    --face FACE.json --face-obj HEAD.obj [--face-band MM]
+                         sew the quad head (tools/face_head.py's OBJ from FACE.json)
+                         onto the body at Marv's neck junction (tools/marv_face.py)
     --split-viewmodel    export three skinned meshes, <name>_Arms, <name>_Head and
                          <name>_Body, each face going where its heaviest bone puts it
                          (viewmodel_core.py), so IronCore's player builder layers the
@@ -52,6 +57,8 @@ def _args():
     p.add_argument("--retopo", choices=("QUADRIFLOW", "DECIMATE"), default="QUADRIFLOW")
     p.add_argument("--no-untangle", action="store_true")
     p.add_argument("--weights", choices=("HEAT", "GTR"), default="HEAT")
+    # bone heat's world scale (rigging.HEAT_SCALE; Marv lab H092, 1 is the control)
+    p.add_argument("--heat-scale", type=float, default=None)
     p.add_argument("--report", default="")
     p.add_argument("--fixture", default="")
     p.add_argument("--fixture-drop", action="append", default=[])
@@ -65,7 +72,46 @@ def _args():
     # The hands' weights from Marv's bone groups (exterior ... fingers meshed with its
     # groups around each hand) instead of Heat; the body keeps Heat (Marv lab H069).
     p.add_argument("--hand-groups", action="append", default=[])
+    p.add_argument("--face-shapes-from", default=None)  # H098: ict_head.py --shapes JSON (ICT's expressions)
+    p.add_argument("--face-shapes-neck-carry", type=float, default=60.0)  # H100: mm the expressions' neck move reaches onto the body (0: none)
+    p.add_argument("--hand-groups-by-tags", action="store_true")  # H095: the region from the tags, no welded hand
+    p.add_argument("--hand-groups-passes", type=int, default=3)  # smoothing rounds of the hand's weights
+    p.add_argument("--hand-groups-hold-fingers", action="store_true")  # H096 development: only the palm blends
+    p.add_argument("--hand-joint-band", type=float, default=0.0)  # H096: mm; blend across joints by position
+    p.add_argument("--hand-islands", action="store_true")  # H097: drop tagged pieces not joined to the hand
     p.add_argument("--split-viewmodel", action="store_true")
+    # The quad head (tools/face_head.py OBJ) sewn on at Marv's neck junction, from the
+    # marv.face/1 file it was built from (tools/marv_face.py; Marv lab H072, H073).
+    p.add_argument("--face", default="")
+    p.add_argument("--face-obj", default="")
+    p.add_argument("--face-band", type=float, default=8.0)
+    p.add_argument("--face-at-junction", action="store_true")  # H073/H074's control; H094's cut
+    p.add_argument("--face-head-offset", type=float, default=0.0)  # H094: the head's opening this far over the plane
+    p.add_argument("--face-match-ring", action="store_true")  # H094: the body's ring split to the head's count
+    p.add_argument("--face-seam-rings", type=int, default=0)  # H094: rings either side of the seam relaxed
+    p.add_argument("--face-seam-iterations", type=int, default=10)
+    p.add_argument("--face-seam-falloff", action="store_true")  # H095: relaxation fades with the ring's depth
+    p.add_argument("--face-seam-head-rings", type=int, default=None)  # H095: rings into the head relaxed (default: as --face-seam-rings)
+    p.add_argument("--face-fixed-cut", action="store_true")    # H075's control only
+    # The face bones (marv.face/1 'joints': Jaw, LeftEye, RightEye; Marv lab H077): the
+    # jaw weighted under the plane through the jaw joints and the mouth's corners, an
+    # eyeball per eye. --face-heat-only leaves the jaw's weights as Heat gives them (the
+    # control); --face-jaw-check DEG turns the jaw and measures the posed mesh.
+    p.add_argument("--face-heat-only", action="store_true")
+    p.add_argument("--face-jaw-check", type=float, default=0.0)
+    p.add_argument("--face-jaw-free", type=float, default=-1.0)  # mm; 0 is H077's weights (H080)
+    p.add_argument("--face-jaw-chin-off", action="store_true")  # H084's control: H080's 1 under the plane
+    # Marv H092: ICT-FaceKit's open mouth: lower lip 1, upper lip 0 before the mouth's box
+    p.add_argument("--face-open-lips", action="store_true")
+    # Marv H092: the jaw check also glides forward (mm), as jawOpen does (H084: 15 deg + 10 mm)
+    p.add_argument("--face-jaw-glide", type=float, default=0.0)
+    # The ARKit 52 as shape keys and a tongue (face_shapes_core; Marv lab H081).
+    # --face-no-shapes leaves both out (the control); --face-shapes-sabotage-mirror NAME
+    # builds that Left shape with the Right side's sign (the mirror's control).
+    p.add_argument("--face-no-shapes", action="store_true")
+    p.add_argument("--face-shapes-sabotage-mirror", default=None)
+    # Marv lab H082's control: split by the heaviest bone alone, the shapes' faces too
+    p.add_argument("--split-by-bone-only", action="store_true")
     return p.parse_args(argv)
 
 
@@ -124,6 +170,9 @@ def _run(args, report):
     if addon is None:  # enable() reports and returns None on failure
         raise RuntimeError(f"could not enable addon '{_ADDON_NAME}' from {_ADDON_PARENT}")
     rigging = sys.modules[f"{_ADDON_NAME}.rigging"]
+    if args.heat_scale is not None:
+        rigging.HEAT_SCALE = args.heat_scale
+        report["heat_scale"] = args.heat_scale
     validator_core = sys.modules[f"{_ADDON_NAME}.validator_core"]
     validator_ops = sys.modules[f"{_ADDON_NAME}.validator_ops"]
 
@@ -191,6 +240,52 @@ def _run(args, report):
             report["notes"].append(f"join_hands: {e!r}")
             return 1
         bpy.context.view_layer.objects.active = mesh
+    shape_in = None
+    if args.face:
+        import json as _json
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import marv_face
+        core = sys.modules[f"{_ADDON_NAME}.marv_import_core"]
+        with open(args.joints, encoding="utf-8") as fh:
+            doc = _json.load(fh)
+        with open(args.face, encoding="utf-8") as fh:
+            face_doc = _json.load(fh)
+        if "neck" not in face_doc:
+            report["notes"].append("--face: the marv.face/1 file has no neck (Marv H072)")
+            return 2
+        sys.path.insert(0, _ADDON_ROOT)
+        import face_core
+        with open(args.face_obj, encoding="utf-8") as fh:
+            obj_text = fh.read()
+        verts, faces = marv_face.read_head(obj_text, doc, core)
+        mv, tags = marv_face.read_obj_marv(obj_text)
+        parts = marv_face.face_parts(mv, tags) if "lip_line" in tags else None
+        try:
+            marv_face.join_face(bpy.context, mesh, verts, faces, face_doc["neck"],
+                                face_core.neck_end_y(face_doc), doc, core, args.face_band, report,
+                                at_junction=args.face_at_junction,
+                                fixed_cut=args.face_fixed_cut, parts=parts,
+                                head_offset_mm=args.face_head_offset,
+                                match_ring=args.face_match_ring,
+                                seam_rings=args.face_seam_rings,
+                                seam_iterations=args.face_seam_iterations,
+                                seam_head_rings=args.face_seam_head_rings,
+                                seam_falloff=args.face_seam_falloff)
+            if "joints" in face_doc:
+                rigging = sys.modules[f"{_ADDON_NAME}.rigging"]
+                marv_face.add_face_bones(mesh, face_doc, doc, core, rigging.META_PROP, report)
+                if not args.face_no_shapes and parts is not None:
+                    sys.path.insert(0, _ADDON_ROOT)
+                    import face_shapes_core
+                    tv, tf = face_shapes_core.tongue(mv, parts, face_doc)
+                    marv_face.add_tongue(mesh, tv, tf, len(mv), doc, core, report)
+                    n_head = len(mv)
+                    shape_in = (list(mv) + list(tv), [list(f) for f in faces] + [[n_head + k for k in f] for f in tf],
+                                list(parts) + [face_shapes_core.PART_TONGUE] * len(tv))
+        except Exception as e:  # noqa: BLE001 -- the report carries it
+            report["notes"].append(f"join_face: {e!r}")
+            return 1
+        bpy.context.view_layer.objects.active = mesh
     report["mesh"] = {"verts": len(mesh.data.vertices), "faces": len(mesh.data.polygons)}
 
     bpy.context.view_layer.objects.active = mesh
@@ -211,9 +306,33 @@ def _run(args, report):
             with open(path, encoding="utf-8") as fh:
                 texts.append(fh.read())
         try:
-            marv_hands.weight_hands(mesh, texts, doc, core, report)
+            marv_hands.weight_hands(mesh, texts, doc, core, report, passes=args.hand_groups_passes,
+                                    by_tags=args.hand_groups_by_tags, hold_fingers=args.hand_groups_hold_fingers,
+                                    joint_band_mm=args.hand_joint_band, islands=args.hand_islands)
         except Exception as e:  # noqa: BLE001 -- the report carries it
             report["notes"].append(f"weight_hands: {e!r}")
+            return 1
+    if args.face and "joints" in face_doc:
+        try:
+            free = {} if args.face_jaw_free < 0 else {"free_mm": args.face_jaw_free}
+            marv_face.weight_face(mesh, face_doc, doc, core, report, heat_only=args.face_heat_only,
+                                  chin=not args.face_jaw_chin_off, open_lips=args.face_open_lips,
+                                  **free)
+            if args.face_jaw_check:
+                marv_face.pose_jaw_check(bpy.context, mesh, face_doc, doc, core,
+                                         args.face_jaw_check, report, glide_mm=args.face_jaw_glide)
+            if not args.face_no_shapes and shape_in is not None:
+                sf = None
+                if args.face_shapes_from:
+                    with open(args.face_shapes_from, encoding="utf-8") as fh:
+                        sf = _json.load(fh)
+                marv_face.add_shapes(mesh, *shape_in, face_doc, doc, core, face_shapes_core, report,
+                                     sabotage_mirror=args.face_shapes_sabotage_mirror, shapes_from=sf,
+                                     neck_carry_mm=args.face_shapes_neck_carry if sf else 0.0)
+        except Exception as e:  # noqa: BLE001 -- the report carries it
+            import traceback
+            report["notes"].append(f"weight_face: {e!r}")
+            report["notes"].append(traceback.format_exc()[-800:])
             return 1
     arm = mesh.modifiers["GTR Armature"].object
     report["armature"] = {
@@ -242,7 +361,7 @@ def _run(args, report):
 
     exported = [mesh]
     if args.split_viewmodel:
-        exported = _split_viewmodel(bpy, mesh, report)
+        exported = _split_viewmodel(bpy, mesh, report, by_bone_only=args.split_by_bone_only)
         if exported is None:
             return 1
         bpy.ops.object.select_all(action='DESELECT')
@@ -258,14 +377,23 @@ def _run(args, report):
     deform = set(report["armature"]["deform"])
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.fbx(filepath=args.fbx)
-    fbx_bones, fbx_groups, fbx_meshes = set(), set(), {}
+    fbx_bones, fbx_groups, fbx_meshes, fbx_keys = set(), set(), {}, {}
     for ob in bpy.data.objects:
         if ob.type == 'ARMATURE':
             fbx_bones |= {b.name for b in ob.data.bones}
         elif ob.type == 'MESH':
             fbx_groups |= {g.name for g in ob.vertex_groups}
             fbx_meshes[ob.name] = {"verts": len(ob.data.vertices), "faces": len(ob.data.polygons)}
+            sk = ob.data.shape_keys
+            if sk is not None:
+                # per key: how many vertices it moves off its reference by more than 1e-4
+                moved = {}
+                for kb in sk.key_blocks[1:]:
+                    ref = kb.relative_key
+                    moved[kb.name] = sum(1 for a, b in zip(kb.data, ref.data) if (a.co - b.co).length > 1e-4)
+                fbx_keys[ob.name] = moved
     report["fbx"].update({
+        "shape_keys": fbx_keys,
         "bones": sorted(fbx_bones),
         "missing_deform_bones": sorted(deform - fbx_bones),
         "extra_bones": sorted(fbx_bones - deform),
@@ -276,7 +404,7 @@ def _run(args, report):
     return 0 if ok else 1
 
 
-def _split_viewmodel(bpy, mesh, report):
+def _split_viewmodel(bpy, mesh, report, by_bone_only=False):
     """Split the rigged mesh into _Arms, _Head and _Body copies by viewmodel_core."""
     import bmesh
     sys.path.insert(0, _ADDON_ROOT)
@@ -284,7 +412,15 @@ def _split_viewmodel(bpy, mesh, report):
     names = {g.index: g.name for g in mesh.vertex_groups}
     weights = [{names[g.group]: g.weight for g in v.groups} for v in mesh.data.vertices]
     faces = [tuple(p.vertices) for p in mesh.data.polygons]
-    parts = vc.split_faces(faces, weights)
+    moved = set()
+    sk = mesh.data.shape_keys
+    if sk is not None and not by_bone_only:
+        # Marv lab H082: the faces a shape key moves stay together in the head
+        for kb in sk.key_blocks[1:]:
+            ref = kb.relative_key
+            moved |= {i for i, (a, b) in enumerate(zip(kb.data, ref.data)) if (a.co - b.co).length > 0.0}
+    parts = vc.split_faces(faces, weights, head_vertices=moved)
+    report["viewmodel_split_shape_vertices"] = len(moved)
     report["viewmodel_split"] = {k: len(v) for k, v in parts.items()}
     if not parts[vc.BODY] or not parts[vc.ARMS]:
         report["notes"].append("viewmodel split left the arms or the body empty")

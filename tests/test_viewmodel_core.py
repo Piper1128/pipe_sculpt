@@ -49,3 +49,17 @@ def test_finger_bones_go_to_arms():
     # Names that only look like fingers stay where they were.
     assert vc.part_of_bone("thumb.L") == vc.BODY
     assert vc.part_of_bone("index_04.L") == vc.BODY
+
+
+def test_split_faces_puts_every_face_a_shape_moves_in_the_head():
+    """Marv lab H082: a face with a vertex some shape key moves goes to the head, whatever
+    its heaviest bone; without head_vertices the split is the bones' alone (the control)."""
+    faces = [(0, 1, 2), (2, 3, 4), (4, 5, 6)]
+    body = {"spine": 1.0}
+    weights = [body] * 7
+    assert vc.split_faces(faces, weights)[vc.HEAD] == []
+    s = vc.split_faces(faces, weights, head_vertices={3})
+    assert s[vc.HEAD] == [1] and s[vc.BODY] == [0, 2]
+    # no vertex a shape moves lies on the seam: vertex 3's faces are all in the head
+    seam = {v for i in s[vc.HEAD] for v in faces[i]} & {v for i in s[vc.BODY] for v in faces[i]}
+    assert 3 not in seam

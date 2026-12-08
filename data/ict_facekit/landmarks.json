@@ -1,0 +1,55 @@
+{
+ "assumed": {
+  "menton": "lowest midline point with z > 8.55 cm",
+  "pupil": "each eyeball's frontmost vertex",
+  "sellion": "Multi-PIE 68 point 27",
+  "zygion": "widest point 1.0-2.5 cm under the pupils, within 7.5 cm behind the sellion"
+ },
+ "face_polygons": 9230,
+ "frame": "+y up, +z forward, subject's left at +x",
+ "landmarks": {
+  "menton": [
+   0.0,
+   -8.17671,
+   8.60431
+  ],
+  "pupil_left": [
+   3.2375,
+   3.6109,
+   9.64757
+  ],
+  "pupil_right": [
+   -3.2375,
+   3.6109,
+   9.64757
+  ],
+  "sellion": [
+   0.0,
+   3.74104,
+   10.7344
+  ],
+  "vertex": [
+   0.0,
+   14.5047,
+   0.0186322
+  ],
+  "zygion_left": [
+   7.34334,
+   2.25592,
+   3.46895
+  ],
+  "zygion_right": [
+   -7.34334,
+   2.25592,
+   3.46895
+  ]
+ },
+ "polygons": 11144,
+ "sha256": {
+  "generic_neutral_mesh.obj": "eedbc2576d8e5ea57f55255b8f98263213a1efb5431d8bfceed1d7aef10271f9",
+  "vertex_indices.json": "4f9b35306299980dd46bee4a6b79bb95dfae1953693b74b35a64f7febfd081a5"
+ },
+ "source": "https://github.com/ICT-VGL/ICT-FaceKit FaceXModel/",
+ "units": "cm",
+ "vertices": 11248
+}

@@ -285,6 +285,177 @@ unweighted vertices; the 4 175 vertices whose heaviest bone is a finger all in `
 only the arm, forearm and hand in the arms (the first version, 55825ab) the fingers' vertices
 go to `_Body`.
 
+**Face (work in progress, Marv lab H071).** `tools/face_head.py FACE.json OUT.obj
+[--report R.json]` builds a quad head from Marv's `marv.face/1` landmarks, in pure Python
+(`face_core.py`, no Blender): a cube-sphere on Marv's head ellipsoid, three inset loops
+round each eye and the mouth, a closed mouth bag, nose and simplified ears, a neck opening,
+one Catmull-Clark pass, a thin-plate fit to the landmarks with anchors that hold the skull
+on the ellipsoid, the ears swung out onto Marv's ear rim, and the cranium above the brow
+squared until its girth is head circumference (46). Measured on Marv's male and female
+(3616 quads each): all 16 landmarks within 0.13 mm, no face flips, the bitragion chin arc
+(13) within 0.5 % without being fitted; the squaring needs a superellipse exponent of
+3.34 / 3.97. Given marv.face/1's `neck` (Marv lab H072), the head's neck opening is put on
+Marv's neck frustum where the plane through throat and nape cuts it; the submandibular arc
+(14) then comes out at +3.7 % (male) / +2.5 % (female) unfitted, and 6 faces at the back
+of each of the male's ears turn over in the ears' swing (open).
+`tools/marv_to_unity.py ... --face FACE.json --face-obj HEAD.obj` sews the head onto the
+body (`tools/marv_face.py`, Marv lab H073-H075): the head's neck is extended down Marv's
+frustum, the body is cut at the highest level where it lies within 0.5 mm of the frustum
+(`find_cut`), the old head is deleted and the two are joined by a bridge of edge loops.
+Measured on Marv's male (IronCore chain) and female: cut 17 / 8 mm under the neck end,
+bridge tilt at most 12.8 / 3.5 degrees (40.9 degrees for the male with a fixed 8 mm cut),
+validator passes, 0 unweighted vertices, 24 open edges (eyes and mouth). Not run in Unity.
+Given marv.face/1's `cranium` (Marv lab H076: the head's widest section, head breadth by
+head length, on (46)'s plane), the cage is put on that cranium instead of the ellipsoid and
+(46) is measured on its plane; the squaring then needs n 2.34 (male) / 2.74 (female) and
+moves the skull at most 4.6 / 8.3 mm, against n 3.47 / 4.10 and 13.3 / 15.6 mm with
+`--no-cranium`. The ears' tops, on that plane, end 0.8 / 1.2 mm off Marv's landmarks.
+Given marv.face/1's `joints` (Marv lab H077), `--face` also adds `jaw`, `eye.L` and `eye.R`
+(appended last to the deform list), an eyeball per eye, and jaw weights under the plane
+through the jaw joints and the mouth's corners (Heat alone gives the whole head to the
+jaw). Measured: the jaw opens the lower lip 30-33 mm at 20 degrees and leaves the upper lip
+still; the eyeballs stop 7 mm short of the eye holes' rims and 24 / 34 faces turn over
+outside the mouth (open). `--face-jaw-check DEG` measures the posed mesh.
+Marv lab H078: the eye holes' rims are laid onto the eyeballs (0.5 mm gap, `--no-lids`
+skips it) and the jaw's weights smoothed 30 passes (`--face-jaw-smooth N`): the rims sit
+0.5 mm off the eyeballs with no head vertex inside, the turned faces fall to 10 / 6, the
+chin's jaw weight drops to 0.76 / 0.83 and the pupils move 1.6-1.8 mm (open).
+Marv lab H080 (the default now): the jaw's weights are fixed at 0 over the mouth and 1
+under it and solved between (`--face-jaw-free MM`, 15): chin and lower lip 1, upper lip,
+nose and the head above the eyes 0 on both bodies. ⚠ Marv errata 0013:
+`--face-jaw-check 20` turns the jaw *shut* (Marv's frame is left-handed); its report now
+carries `menton_move_marv`, and the opening is `--face-jaw-check -20`: 70 faces turn under
+the jaw's sides (female), not the 8 / 10 read before.
+Marv lab H081: Apple's ARKit 52 as shape keys, plus a tongue in the mouth bag (all the jaw's),
+from `face_shapes_core.py` (pure Python); `--face-no-shapes` leaves both out. All 52 reach
+the FBX's `_Head` in Apple's order and move at least 1.8 mm, every Left/Right pair mirrors,
+eyeBlink closes the lids to 0.4-0.9 mm, jawOpen (25 degrees, baked) drops the menton
+50-55 mm, jawOpen + mouthClose seal the lips, tongueOut puts the tip 20 mm past the lower
+lip. Refuted on two points: the viewmodel split left faces moved by the jaw shapes and
+cheekPuff in `_Body`, and jawOpen folds 74 / 78 faces under the jaw. Marv lab H082
+(supported): the split now puts every face a shape key moves in `_Head`
+(`--split-by-bone-only` keeps the old rule), so `_Arms` and `_Body` move under no key. The Unity export now
+triangulates through the FBX exporter when a mesh has shape keys: its Triangulate
+modifier dropped them.
+Marv lab H083: marv.face/1's neck can recede at the front (`face ... throat`, each end's
+`cz`, `a`, `b`): `face_core.neck_section`, `neck_angle`, `neck_point` and `neck_offset` read
+it, and the head's opening, its neck run and `marv_face.find_cut` follow it (a round neck
+gives the old geometry to the OBJ's last digit). Refuted for the jaw: jawOpen turns 100 / 98
+faces (from 74 / 78), while the old round neck made the male head pass through itself at
+rest (220 triangle pairs at the throat) and the new one does not.
+Marv lab H084/H085: `jaw_weights(..., chin_z)` fixes the jaw's 1 under the plane only on the
+chin (z >= the menton's, less `CHIN_TOL_MM` 0.01: a `>=` on the fitted, float32 menton lost
+it in H084); `--face-jaw-chin-off` is H080's rule. jawOpen turns 15 degrees with the joint
+gliding 10 mm forward and 4 mm down (`JAW_OPEN_DEG`, `JAW_GLIDE_MM`, `JAW_GLIDE_DOWN`,
+assumed). The shapes' report counts head faces outside the mouth that pass through each
+other (`self_overlap_rest`, `self_overlap_jaw_open`, bpy BVHTree) and the menton's weight.
+Both Marv bodies: jawOpen turns 2 faces by the mouth, 0 overlapping pairs.
+Marv lab H086: `face_ref_core.apply_reference` (called by `build_head`, `reference=True`;
+`tools/face_head.py --no-reference` gives H085's head byte for byte) lays the face between
+Marv's landmarks on ICT-FaceKit's neutral head (MIT; `data/ict_facekit/`, cut by
+`tools/ict_reference.py`, LICENSE beside it) carried by a spline onto Marv's vertex, menton,
+sellion, pupils and zygia: the eye holes and the lip line onto ICT's borders (rays from each
+loop's centre), the skin along its normals with six relax rounds, the two sides set to their
+mirror mean; the lower face backs off if (13) or (14) would miss (2.5 / 4.5 %). Both bodies:
+cheeks and nose within 0.7 mm of ICT, (46) +0.25 %, (13) +1.5 / +2.5 %, (14) +3.5 / +3.3 %.
+Refuted on the male's lips (6 overlapping pairs at rest: the mouth bag does not follow the
+lay) and on blink (the rims stop 2.1 / 1.0 mm apart on ICT's taller lid opening).
+`apply_lids` now takes a ring's move only from earlier rings. (The 6 pairs lay at the nose
+base, not the lips: Marv errata 0014.)
+Marv lab H087: the eye holes stay Marv's (`EYE_LOOPS_FROM_REFERENCE`: ICT's eyeballs are
+30 mm across, Marv's 24 mm, and its lid opening on Marv's eyeball folded the female's outer
+canthus); the reference fades in over `EYE_FADE_RINGS` from them, and skin the spline puts
+inside an eyeball goes onto it as spline pairs. Every vertex of the lip loop is paired with
+ICT's; 24 relax rounds; laid faces that pass through each other have their lay halved
+(`overlapping_faces`, `BACK_OFF_ROUNDS`). Blink puts both lid edges on one closed line
+sampled at the upper edge's vertices (no `eye_profile`); `lid_gap_at_centre` /
+`lid_gap_max` measure it and marv_face reports them with `self_overlap_blink`. Both bodies:
+0 overlapping pairs at rest and under jawOpen, lids 0.02 / 0.06 mm apart at the eye's centre
+and at most 0.86 mm along the opening, pupils within 0.8 mm, lips 5.8 / 4.7 mm apart at rest.
+Refuted on the eyes shut: the lid edges' faces pass through each other, 14 pairs a body.
+Marv lab H088: `FACE_LEVELS` 2, two Catmull-Clark passes over the cage (`--levels 1` is H087's
+head); `edge_point_levels` carries the loops through both; step 2's spline takes every
+max(7, ceil(n/400))-th held vertex. About 190 s a head. Male: face median to ICT 1.19 mm
+(1.51 at one pass). Refuted on the female: (14) lengthens, the lower face stops at 0.445 of
+the way, 28 overlaps under jawOpen; the eye shapes turn 1-4 faces (EYE_RINGS is in rings).
+Marv lab H089: `apply_reference(arc_planes=...)` backs off only within `ARC_BAND_MM` 15 of
+(13)'s and (14)'s planes (`--arcs-whole-lower-face` is H088's whole lower face); the eye shapes
+and the blink follow the rim by 1 - d / `EYE_REACH_MM` 7.4 (`eye_skin`). Both bodies: form and
+measures hold, 0 overlaps at rest and under jawOpen, female cheeks -0.77 mm from ICT. Refuted:
+eyeBlink / eyeLook turn 1-3 faces at the lower lid's edge.
+Marv lab H090 (could not run, a control green): `LIP_FROM_CONTACT` pairs the lip line, corner
+to corner by length (`chain_pairs_by_length`), with the ring where ICT's lips meet
+(`lip_contact_ring`, ring 6-7, about 1 mm) and leaves ICT's rolled-in lip faces out of the
+surface. The lips close at rest (1.07 / 0.96 mm, H089 5.80 / 5.35) but fold 40 / 64 faces
+within 3 rings of the line (`folded_near_lips`; on the border 20), the female's nose moves
++2.5 mm. Off by default. A stale `__pycache__` from a sabotage restored in the same second
+with the same size ran the sabotaged code once: clear it after a sabotage.
+Marv lab H091 (supported): the owner, 2026-12-08, »ICTs net, tilpasset Marvs mål«.
+`face_ict_core.build` / `tools/ict_head.py` carry ICT-FaceKit's head onto marv.face/1 by one
+thin-plate spline: H086's seven landmarks, the cranium's rear, widest points and 15 dome
+directions, the nape, the chin-neck corner, each ear (scaled whole to Marv's ear length, then
+moved by one offset) and the eye rims onto Marv's eyeballs + 0.5 mm; then the cranium behind
+the face scaled to (46). Both bodies: (46) 0 %, (13) -1.95 / -2.87 %, (14) -4.14 / -3.93 %, no
+skin inside the eyeballs, only ICT's own 64 overlapping pairs at its mouth corners. The old
+quad head (face_core, H070-H090) stays until the expressions (H093) hold on ICT's mesh.
+Marv lab H092 (supported): `ict_head.py --neck` cuts the head at Marv's junction plane
+(`clip_below`: a vertex on it, or up to `CLIP_SNAP_MM` 1.0 over it, is the cut itself, no
+doubles or slivers), moves the opening onto his junction ring and runs it down his neck;
+`marv_to_unity --face-open-lips` weights ICT's open mouth without the mouth box,
+`--face-jaw-glide 10` turns the jaw as jawOpen does. Bone heat now solves at
+`rigging.HEAT_SCALE` 1000: Blender's cotangent weight is 0 under FLT_EPSILON in world units,
+and in metres ICT's 226 smallest triangles made heat fail for every vertex (`--heat-scale 1`
+is the control; H085's quad body differs by at most 0.0054). Both bodies: 0 unweighted, lower
+lip 1, upper 0, jawOpen without new overlaps. A ledge shows along the junction plane (images
+in Marv's lab, not yet predicted).
+Marv lab H093 (supported): the body on MakeHuman's base mesh (CC0, `data/makehuman`, cut by
+`tools/mh_reference.py`). `tools/mh_body.py` poses it as Marv in Blender (MakeHuman's joints as
+bones, bone heat in mm, the clavicle a third of the arms' lowering), `mh_body_core.bone_map`
+carries each bone onto Marv's joints (a knot takes MakeHuman's crotch level, 91 mm under its
+hips, to Marv's 58 mm; the clavicle starts where the spine carries it), and `fit_sections`
+fits sections to ANSUR's 14 limb girths, the trunk's 3 circumferences (C and the B:D ratio)
+and the crotch height with one thin-plate spline in 5 rounds. Both bodies: 0 unweighted,
+girths within 0.16 %, crotch 0.0 %, 13 378 quads closed, 0 self-overlaps (`--iterations 0`
+and `--no-crotch-knot` are the controls). Seen from the side: a kink under the buttocks. The
+head, weights and FBX on this body come next; `marv_to_unity` still exports Quadriflow's.
+H094 (development, no hypothesis yet): `ict_head.py --neck --neck-cut-only [--neck-offset]`
+cuts ICT's head at the junction plane without Marv's frustum, `mh_body.py --neck-head --face`
+fits MakeHuman's neck section in that plane onto ICT's (52.6 -> 0.4 mm), and
+`marv_to_unity --face-at-junction [--face-head-offset] [--face-match-ring]` sews them; the
+report's `bridge_max_bend_deg` measures the seam (H092's: 10.5 deg). Marv lab H094 refuted
+on the female's seam: `--face-seam-rings 4` relaxes the corner to 21.4 deg against ICT's own
+13.5 at the throat (male 20.1 / 21.5); errata 0016: that measure missed folds in the relaxed
+rings, now reported as `seam_region_max_bend_deg` / `seam_region_folds_30`.
+`--face-seam-falloff` fades the relaxation with depth (18.8 / 17.1 deg); the seam is open
+(the owner: »Gå videre, sømmen senere«).
+H095 (supported): `mh_body_core.bones()` gives each finger three phalanges, carried onto
+Marv's finger joints (the tip past his Distal by MakeHuman's ratio, assumed);
+`mh_body.py` reports `finger_joint_error_mm` (`--no-finger-bones` is the control, 25.6 mm).
+`marv_to_unity --hand-groups BODY.obj --hand-groups-by-tags` weights the hand from the body
+OBJ's own bone groups: 0 vertices over 0.1 on another finger, a curled finger moves the
+others at most 0.002 mm. Seen in a fist: the palm's skin at the knuckles stands out.
+H096 (supported): `--hand-joint-band 18` blends the hand's weights across each joint by
+position (`marv_hands.joint_band_weights`, a smoothstep along the bone; a palm vertex with
+its nearest knuckle only): a fist has 1 self-overlapping pair against 167 / 164 with the
+3 diffusion passes. H097 (supported): `--hand-islands` keeps, per side, the largest
+connected piece of the tagged region (`marv_hands.hand_islands`); without it the female's
+thigh faces nearest the hanging thumb went to thumb_03 (Marv errata 0017, 30 vertices).
+H098 (supported): `ict_head.py --expressions DIR --shapes OUT.json` carries ICT-FaceKit's 53
+expressions through the same ear map, spline, cranium squeeze and neck cut as the head
+(`face_ict_core.build(carry=...)`, `clip_below(carry=...)`) and names them as ARKit's
+(`arkit_from_ict`: X_L -> XLeft, browInnerUp and cheekPuff summed from their halves);
+`marv_to_unity.py --face-shapes-from OUT.json` puts them on the FBX, tongueOut still made.
+Per shape no more overlap than ICT's own, eyes covered at blink. Open: the expressions move
+the neck opening (jawOpen 17.6 mm), so the seam to the body tears. H099 (refuted):
+`--expr-neck-fade 12` (the default with `--neck`; 0 is the old way) holds the opening still
+and the seam no longer tears, but jawOpen then folds the throat 6-8 rings up (12/6 faces).
+H100 (supported): `marv_to_unity.py --face-shapes-neck-carry 60` (the default with
+`--face-shapes-from`; `marv_face.neck_carry`) gives every vertex off the head within 60 mm
+of the opening the move of its 3 nearest opening vertices, fading to 0 at 60 mm: no face
+turned on the body's side in any shape (without it, jawOpen turns 63), and `ict_head.py`
+no longer fades (`--expr-neck-fade` defaults to 0).
+Nose, mouth and eye depth and every blendshape's size have no ANSUR II dimension; they are assumed.
+
 Marv's example files (`joints-male.json`, `joints-female.json`, marv 703fd3f; up +Y,
 forward +Z, right +X, no Toes) pass with `--box-mesh 40`: 19 deform bones, the
 validator passes, and the FBX re-imports all of them.

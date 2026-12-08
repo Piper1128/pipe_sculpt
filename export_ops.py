@@ -138,7 +138,13 @@ class PIPESCULPT_OT_export_unity_fbx(Operator, ExportHelper):
             return {'CANCELLED'}
 
         added_modifiers = []
-        if self.triangulate:
+        # An evaluated modifier stack drops shape keys from the FBX (measured 2026-12-07, a
+        # cube with one shape key: 0 keys back with a Triangulate modifier, 1 with the
+        # exporter's own use_triangles; Marv lab H081). With shape keys, the exporter
+        # triangulates instead.
+        keyed = any(o.type == 'MESH' and o.data.shape_keys is not None
+                    and len(o.data.shape_keys.key_blocks) > 1 for o in targets)
+        if self.triangulate and not keyed:
             for o in targets:
                 if o.type == 'MESH':
                     mod = _ensure_triangulated(o)
@@ -165,6 +171,7 @@ class PIPESCULPT_OT_export_unity_fbx(Operator, ExportHelper):
                 axis_up='Y',
                 object_types={'MESH', 'ARMATURE', 'EMPTY'},
                 use_mesh_modifiers=self.apply_modifiers,
+                use_triangles=bool(self.triangulate and keyed),
                 mesh_smooth_type='FACE',
                 use_tspace=True,
                 colors_type='SRGB',
