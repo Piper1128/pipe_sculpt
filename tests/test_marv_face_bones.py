@@ -37,7 +37,14 @@ def test_face_parts_split_the_lips_at_their_corners(tmp_path):
     parts = mf.face_parts(verts, tags)
     up = [verts[i] for i, p in enumerate(parts) if p == mf.PART_UPPER_LIP]
     lo = [verts[i] for i, p in enumerate(parts) if p == mf.PART_LOWER_LIP]
-    assert parts.count(mf.PART_CORNER) == 2 and len(up) == len(lo) > 0
+    assert parts.count(mf.PART_CORNER) == 2 and up and lo
+    # each lip mirrors onto itself and the corners onto each other (Marv lab H088: on the
+    # two-pass head the lateral-most point lies 2 vertices into the lower lip, so the
+    # halves need not have as many vertices: 21 / 17)
+    def mirrored(pts):
+        return all(min(abs(-p[0] - q[0]) + abs(p[1] - q[1]) + abs(p[2] - q[2]) for q in pts) < 1e-4 for p in pts)
+    cs = [verts[i] for i, p in enumerate(parts) if p == mf.PART_CORNER]
+    assert mirrored(up) and mirrored(lo) and mirrored(cs)
     # at each x the upper lip is over the lower (H087: with ICT-FaceKit's mouth corners the
     # upper lip near a corner lies 0.33 mm under the lower lip's middle, so the lips' y
     # ranges overlap; the split is still right where it is compared at the same x)

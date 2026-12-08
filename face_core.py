@@ -282,7 +282,10 @@ def catmull_clark(m):
         for i in range(k):
             a, b, c = f[i - 1], f[i], f[(i + 1) % k]
             out.faces.append([b, eid[(min(b, c), max(b, c))], fid[fi], eid[(min(a, b), max(a, b))]])
-    out.tags["edge_point"] = eid
+    # every level's edge points, cage level first; 'edge_point' stays the first level's
+    # (the cage's edges, which 'lme:' landmarks and the loops' ids name, H088)
+    out.tags["edge_point_levels"] = list(m.tags.get("edge_point_levels", [])) + [eid]
+    out.tags["edge_point"] = out.tags["edge_point_levels"][0]
     return out
 
 
@@ -589,13 +592,13 @@ def build_cage(face):
 def _loop_now(m, loop):
     """A loop of a cage's vertex ids as it runs on m: on a Catmull-Clark child its edge
     points sit between the original vertices."""
-    if "edge_point" not in m.tags:
-        return list(loop)
-    ep = m.tags["edge_point"]
-    out = []
-    for k in range(len(loop)):
-        a, b = loop[k], loop[(k + 1) % len(loop)]
-        out += [a, ep[(min(a, b), max(a, b))]]
+    out = list(loop)
+    for ep in m.tags.get("edge_point_levels", []):
+        nxt = []
+        for k in range(len(out)):
+            a, b = out[k], out[(k + 1) % len(out)]
+            nxt += [a, ep[(min(a, b), max(a, b))]]
+        out = nxt
     return out
 
 
@@ -647,11 +650,12 @@ def subdivide(m):
     points of edges with both ends in the patch, and the points of faces wholly in it."""
     out = catmull_clark(m)
     n_orig = len(m.verts)
-    n_edges = len(out.tags["edge_point"])
+    eid = out.tags["edge_point_levels"][-1]
+    n_edges = len(eid)
     for side in ("left", "right"):
-        vs = set(m.tags["ear_" + side])
+        vs = set(m.tags.get("ear_" + side + "_cc", m.tags["ear_" + side]))
         cc = set(vs)
-        for (a, b), e in out.tags["edge_point"].items():
+        for (a, b), e in eid.items():
             if a in vs and b in vs:
                 cc.add(e)
         for fi, f in enumerate(m.faces):
@@ -994,6 +998,7 @@ def submandibular_arc(m, lm, throat):
 
 
 LID_GAP_MM = 0.5     # assumed: the lid's rim stands this far off the eyeball (Marv lab H078)
+FACE_LEVELS = 2      # Catmull-Clark passes over the cage (owner 2026-12-08 »Finere net i hele ansigtet først«, Marv lab H088; 1 = H087's head)
 LID_RINGS = 3        # assumed: rings out from the rim that follow its move, 3/4 .. 1/4
 
 
@@ -1060,7 +1065,7 @@ def apply_lids(m, face):
 
 
 def build_head(face, *, fit=True, anchors=True, widen=True, swap_targets=None, neck=True,
-               neck_down=True, cranium=True, lids=True, reference=True):
+               neck_down=True, cranium=True, lids=True, reference=True, levels=None):
     """The head: cage, one Catmull-Clark pass, the landmark fit, the cranium squared to
     head circumference (46).
 
@@ -1081,6 +1086,8 @@ def build_head(face, *, fit=True, anchors=True, widen=True, swap_targets=None, n
     cage_rings = mouth_eye_rings(cage)
     anchor_at = [list(cage.verts[v]) for v in cage.tags["anchor"]]
     m = subdivide(cage)
+    for _ in range((FACE_LEVELS if levels is None else levels) - 1):
+        m = subdivide(m)
     m.tags["anchor_at"] = anchor_at
     tgt = face_targets(face)
     if swap_targets:
@@ -1160,6 +1167,7 @@ def build_head(face, *, fit=True, anchors=True, widen=True, swap_targets=None, n
     else:
         extra = {}
     report = {
+        "levels": FACE_LEVELS if levels is None else levels,
         "cage": cage_topo,
         "cage_rings": cage_rings,
         "mesh": topology(m),

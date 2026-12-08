@@ -40,6 +40,8 @@ def main(argv=None):
                     help="ignore marv.face/1's cranium (H076's control): the exterior's ellipsoid")
     ap.add_argument("--no-reference", action="store_true",
                     help="leave the face between the landmarks as the spline left it (Marv lab H086's control)")
+    ap.add_argument("--levels", type=int, default=None,
+                    help="Catmull-Clark passes over the cage (default face_core.FACE_LEVELS; 1 is Marv lab H088's control)")
     ap.add_argument("--swap", nargs=2, metavar=("A", "B"))
     a = ap.parse_args(argv)
     try:
@@ -51,7 +53,7 @@ def main(argv=None):
         m, report = face_core.build_head(face, fit=not a.no_fit, anchors=not a.no_anchors,
                                          widen=not a.no_widen, neck=not a.no_neck,
                                          neck_down=not a.no_neck_down, cranium=not a.no_cranium, lids=not a.no_lids, reference=not a.no_reference,
-                                         swap_targets=tuple(a.swap) if a.swap else None)
+                                         levels=a.levels, swap_targets=tuple(a.swap) if a.swap else None)
     except (OSError, ValueError, KeyError) as e:
         print("could not build: %s" % e, file=sys.stderr)
         return 2

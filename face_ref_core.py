@@ -50,6 +50,7 @@ EYE_CLEAR_MM = 0.5       # = face_core.LID_GAP_MM: the skin keeps this far off t
 EYE_SPLINE_ROUNDS = 4    # rounds of adding skin that the spline puts inside an eyeball
 BACK_OFF_ROUNDS = 6      # rounds of halving the lay where the skin passes through itself
 HOLD_STRIDE = 7          # every 7th held vertex goes into step 2's spline (its size is cubic)
+HOLD_PICKS = 400         # at most about this many before mirroring (the one-level head takes every 7th of < 2800)
 GRID_MM = 6.0
 RAY_REACH_MM = 20.0      # assumed: how far along its normal a vertex looks for the reference
 NORMAL_COS = 0.5         # assumed: a vertex lands only on reference triangles within 60 degrees of its normal
@@ -553,7 +554,11 @@ def apply_reference(m, face, targets, *, thin_plate, loop_now, side_of, ref=None
     # a symmetric subset, so the spline does not lean to one side
     mir = mirror_map(m.verts)
     pick = set()
-    for i in held[::HOLD_STRIDE]:
+    # the spline's size is cubic: on a finer mesh (H088) the stride grows so that about
+    # HOLD_PICKS vertices are taken, as on the one-level head
+    stride = max(HOLD_STRIDE, math.ceil(len(held) / HOLD_PICKS))
+    report_held_all = len(held)
+    for i in held[::stride]:
         pick.add(i)
         if i in mir:
             pick.add(mir[i])
@@ -692,7 +697,7 @@ def apply_reference(m, face, targets, *, thin_plate, loop_now, side_of, ref=None
     moved = [w * d for (q, w, d) in laid.values()]
     asym = sym_first[0] if sym_first else 0.0
     return {"reference": "ICT-FaceKit generic_neutral_mesh (MIT), data/ict_facekit",
-            "pairs": len(src), "held": len(held), "loop_spline_max_move_mm": step2,
+            "pairs": len(src), "held": len(held), "held_candidates": report_held_all, "loop_spline_max_move_mm": step2,
             "laid_vertices": len(moved), "laid_max_move_mm": max(moved) if moved else 0.0,
             "laid_mean_move_mm": sum(moved) / len(moved) if moved else 0.0,
             "mouth_bag_vertices": len(bag), "lower_face_alpha": alpha,
