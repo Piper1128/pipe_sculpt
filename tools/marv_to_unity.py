@@ -15,6 +15,8 @@ Options:
     --weights METHOD     HEAT (default) or GTR: Generate Rig's skin weights. HEAT is
                          the default here because GTR Tags tear Marv bodies at
                          shoulder and hip (tests/verify_stretch.py)
+    --heat-scale S       bone heat's world scale (default rigging.HEAT_SCALE, 1000: Blender's
+                         cotangent weight is 0 under FLT_EPSILON in world units; Marv lab H092)
     --report PATH        write the measured report as JSON
     --fixture DIR        write tests/marv_fixture.py's body to DIR first and use it
     --fixture-drop NAME  leave a bone out of the fixture (repeatable)
@@ -55,6 +57,8 @@ def _args():
     p.add_argument("--retopo", choices=("QUADRIFLOW", "DECIMATE"), default="QUADRIFLOW")
     p.add_argument("--no-untangle", action="store_true")
     p.add_argument("--weights", choices=("HEAT", "GTR"), default="HEAT")
+    # bone heat's world scale (rigging.HEAT_SCALE; Marv lab H092, 1 is the control)
+    p.add_argument("--heat-scale", type=float, default=None)
     p.add_argument("--report", default="")
     p.add_argument("--fixture", default="")
     p.add_argument("--fixture-drop", action="append", default=[])
@@ -84,6 +88,10 @@ def _args():
     p.add_argument("--face-jaw-check", type=float, default=0.0)
     p.add_argument("--face-jaw-free", type=float, default=-1.0)  # mm; 0 is H077's weights (H080)
     p.add_argument("--face-jaw-chin-off", action="store_true")  # H084's control: H080's 1 under the plane
+    # Marv H092: ICT-FaceKit's open mouth: lower lip 1, upper lip 0 before the mouth's box
+    p.add_argument("--face-open-lips", action="store_true")
+    # Marv H092: the jaw check also glides forward (mm), as jawOpen does (H084: 15 deg + 10 mm)
+    p.add_argument("--face-jaw-glide", type=float, default=0.0)
     # The ARKit 52 as shape keys and a tongue (face_shapes_core; Marv lab H081).
     # --face-no-shapes leaves both out (the control); --face-shapes-sabotage-mirror NAME
     # builds that Left shape with the Right side's sign (the mirror's control).
@@ -149,6 +157,9 @@ def _run(args, report):
     if addon is None:  # enable() reports and returns None on failure
         raise RuntimeError(f"could not enable addon '{_ADDON_NAME}' from {_ADDON_PARENT}")
     rigging = sys.modules[f"{_ADDON_NAME}.rigging"]
+    if args.heat_scale is not None:
+        rigging.HEAT_SCALE = args.heat_scale
+        report["heat_scale"] = args.heat_scale
     validator_core = sys.modules[f"{_ADDON_NAME}.validator_core"]
     validator_ops = sys.modules[f"{_ADDON_NAME}.validator_ops"]
 
@@ -282,10 +293,11 @@ def _run(args, report):
         try:
             free = {} if args.face_jaw_free < 0 else {"free_mm": args.face_jaw_free}
             marv_face.weight_face(mesh, face_doc, doc, core, report, heat_only=args.face_heat_only,
-                                  chin=not args.face_jaw_chin_off, **free)
+                                  chin=not args.face_jaw_chin_off, open_lips=args.face_open_lips,
+                                  **free)
             if args.face_jaw_check:
                 marv_face.pose_jaw_check(bpy.context, mesh, face_doc, doc, core,
-                                         args.face_jaw_check, report)
+                                         args.face_jaw_check, report, glide_mm=args.face_jaw_glide)
             if not args.face_no_shapes and shape_in is not None:
                 marv_face.add_shapes(mesh, *shape_in, face_doc, doc, core, face_shapes_core, report,
                                      sabotage_mirror=args.face_shapes_sabotage_mirror)

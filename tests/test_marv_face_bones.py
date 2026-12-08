@@ -150,3 +150,21 @@ def test_jaw_weights_take_the_menton_a_hair_behind_its_landmark():
     head = list(range(len(pm)))
     w, _, _ = mf.jaw_weights(pm, parts, head, nb, jaw, corner, throat_z, chin_z=chin_z)
     assert w[11] == 1.0
+
+
+def test_jaw_weights_open_lips_take_the_whole_lower_lip():
+    """Marv lab H092 (ICT-FaceKit's open mouth): open_lips fixes the lower lip 1 and the upper
+    lip 0 before the mouth's box, and the box's plane rule is not used, so the lower lip's
+    skin is solved against its border. The control (H080's box): the border inside the box
+    takes the plane rule, under 1 near the plane."""
+    jaw, corner, throat_z = (0.0, 0.0, 10.0), (0.0, -50.0, 90.0), 40.0
+    # upper lip border, lower lip border, lower lip skin (inside the mouth's box), chin
+    pm = [(0.0, -48.0, 92.0), (0.0, -52.0, 92.0), (0.0, -54.5, 92.0), (0.0, -80.0, 88.0)]
+    parts = [mf.PART_UPPER_LIP, mf.PART_LOWER_LIP, 0, 0]
+    nb = [[1], [0, 2], [1, 3], [2]]
+    head = list(range(len(pm)))
+    w_box, _, _ = mf.jaw_weights(pm, parts, head, nb, jaw, corner, throat_z, chin_z=80.0)
+    w_open, _, _ = mf.jaw_weights(pm, parts, head, nb, jaw, corner, throat_z, chin_z=80.0,
+                                  open_lips=True)
+    assert w_open[0] == 0.0 and w_open[1] == 1.0 and w_open[2] > 0.99
+    assert w_box[1] < 1.0 and w_box[2] < 0.99

@@ -588,20 +588,43 @@ def transfer_bone_tags_from_high(high_obj, low_obj) -> bool:
     return True
 
 
-def _apply_heat_weights(context, mesh_obj, arm_obj):
+# Bone heat is solved at this world scale. Its equation is scale-free (cotangents, and
+# vertex area against 1/distance^2), but Blender's cotangent weight is 0 when a
+# triangle's |cross| <= FLT_EPSILON in world units (math_geom.cc cotangent_tri_weight_v3):
+# in metres that is 2*area <= 0.119 mm^2. ICT-FaceKit's head has 226 such triangles
+# (eyelids, mouth corners) and heat then fails for every vertex (Marv lab H092).
+HEAT_SCALE = 1000.0
+
+
+def _apply_heat_weights(context, mesh_obj, arm_obj, scale=None):
     """Bone-heat weights from Blender's Automatic Weights; returns unweighted vertex count.
 
     parent_set(ARMATURE_AUTO) also parents the mesh and adds its own Armature
     modifier; the caller re-parents and owns the single "GTR Armature"
-    modifier, so the extra one is removed here.
+    modifier, so the extra one is removed here. Both objects are scaled by
+    `scale` (HEAT_SCALE) about the world origin for the solve and put back after.
     """
+    scale = HEAT_SCALE if scale is None else scale
     for vg in mesh_obj.vertex_groups:
         vg.remove(list(range(len(mesh_obj.data.vertices))))
     bpy.ops.object.select_all(action='DESELECT')
     mesh_obj.select_set(True)
     arm_obj.select_set(True)
     context.view_layer.objects.active = arm_obj
+    m_world, a_world = mesh_obj.matrix_world.copy(), arm_obj.matrix_world.copy()
+    if scale != 1.0:
+        s = mathutils.Matrix.Scale(scale, 4)
+        arm_obj.matrix_world = s @ a_world
+        mesh_obj.matrix_world = s @ m_world
+        context.view_layer.update()
     bpy.ops.object.parent_set(type='ARMATURE_AUTO')
+    if scale != 1.0:
+        # put both back exactly: parent inverse = the armature's own world, basis = the
+        # mesh's world (matrix_world on a child would round through an inverse)
+        arm_obj.matrix_world = a_world
+        mesh_obj.matrix_parent_inverse = a_world.inverted()
+        mesh_obj.matrix_basis = m_world
+        context.view_layer.update()
     for mod in [m for m in mesh_obj.modifiers if m.type == 'ARMATURE' and m.name != "GTR Armature"]:
         mesh_obj.modifiers.remove(mod)
     # Heat spreads up to 6 bones per vertex on Marv bodies; Unity skins with 4

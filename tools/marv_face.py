@@ -402,14 +402,20 @@ def solve_harmonic(fixed, free, nb, tol=1e-6, max_sweeps=5000):
     return w, max_sweeps
 
 
-def jaw_weights(pm, parts, head, nb, jaw, corner, throat_z, free_mm=JAW_FREE_MM, chin_z=None):
+def jaw_weights(pm, parts, head, nb, jaw, corner, throat_z, free_mm=JAW_FREE_MM, chin_z=None,
+                open_lips=False):
     """The jaw's weight per head vertex (Marv's frame), H080: fixed where the answer is
     known (the plane rule in the mouth's box and at the corners, 0 on the upper lip, the
     nose, free_mm over the plane, at the throat and behind the joint; 1 on the lower lip
     and free_mm under the plane), solved harmonically between; free_mm 0 keeps H077's
     plane rule. chin_z (Marv H084, the menton's z): the 1 under the plane only at z >=
     chin_z, the chin; under it, back to the throat, the weights are solved. Returns
-    ({vertex: weight}, free vertices, sweeps)."""
+    ({vertex: weight}, free vertices, sweeps). open_lips (Marv H092, ICT-FaceKit's open
+    mouth: the lip border has an upper and a lower half of its own): the mouth's box is not
+    used (its plane rule held the lower
+    lip's skin at ~0.7 against a border of 1, and the lip rolled): the skin and the mouth
+    socket between the lips are solved; the lips keep their 0 and 1 and the corners the
+    plane rule."""
     plane_w = {i: jaw_weight(pm[i], jaw, corner, throat_z) for i in head}
     lips = [pm[i] for i in head if parts[i] in (PART_UPPER_LIP, PART_LOWER_LIP, PART_CORNER)]
     in_mouth = mouth_box(lips)
@@ -417,7 +423,7 @@ def jaw_weights(pm, parts, head, nb, jaw, corner, throat_z, free_mm=JAW_FREE_MM,
     for i in head:
         pv, p = parts[i], pm[i]
         d = jaw_plane_d(p, jaw, corner)
-        if pv == PART_CORNER or in_mouth(p):
+        if pv == PART_CORNER or (not open_lips and in_mouth(p)):
             fixed[i] = plane_w[i]
         elif pv in (PART_UPPER_LIP, PART_NOSE) or d >= free_mm or p[2] <= throat_z \
                 or p[2] <= jaw[2] - JAW_FADE_MM:
@@ -433,7 +439,7 @@ def jaw_weights(pm, parts, head, nb, jaw, corner, throat_z, free_mm=JAW_FREE_MM,
 
 
 def weight_face(mesh, face_doc, joints_doc, core, report, heat_only=False, free_mm=JAW_FREE_MM,
-                chin=True):
+                chin=True, open_lips=False):
     """After Generate Rig (Heat): the jaw's weights on the head's vertices from jaw_weight,
     the other bones' scaled by 1 minus it; one eyeball per eye joined to the mesh, every
     vertex 100 % its eye bone; no other vertex keeps an eye weight. heat_only: the jaw's
@@ -475,7 +481,7 @@ def weight_face(mesh, face_doc, joints_doc, core, report, heat_only=False, free_
     # H084: the chin's rule (chin False: H080's, the control)
     chin_z = lm["menton"][2] if chin else None
     jaw_w, free, sweeps = jaw_weights(pm, [part.data[i].value for i in range(len(pm))], head, nb,
-                                      jaw, corner, throat_z, free_mm, chin_z)
+                                      jaw, corner, throat_z, free_mm, chin_z, open_lips)
     for i in head if not heat_only else []:
         w = jaw_w[i]
         old = {gname[g.group]: g.weight for g in me.vertices[i].groups
@@ -576,10 +582,12 @@ def weight_face(mesh, face_doc, joints_doc, core, report, heat_only=False, free_
     }
 
 
-def pose_jaw_check(context, mesh, face_doc, joints_doc, core, deg, report):
+def pose_jaw_check(context, mesh, face_doc, joints_doc, core, deg, report, glide_mm=0.0):
     """Turn the jaw deg about the jaw joints' line (Marv's x) and measure the evaluated mesh:
     the menton's vertex, the upper lip's middle, and the head faces that turn over outside
-    a box round the lips and the mouth bag. The pose is reset after."""
+    a box round the lips and the mouth bag. glide_mm (Marv H092): the jaw also glides this
+    far forward and face_shapes_core.JAW_GLIDE_DOWN per mm down, as jawOpen does (H084).
+    The pose is reset after."""
     import mathutils
 
     parsed = core.parse_joints(joints_doc)
@@ -606,10 +614,42 @@ def pose_jaw_check(context, mesh, face_doc, joints_doc, core, deg, report):
         return co, nrm
 
     rest, n0 = evaluated()
+
+    # H092: the head's faces that pass through each other (faces sharing a vertex left out),
+    # at rest and posed; ICT-FaceKit's head has 64 such pairs of its own (H091)
+    from mathutils.bvhtree import BVHTree
+    hs = set(head)
+    hpolys = [list(p.vertices) for p in me.polygons if all(v in hs for v in p.vertices)]
+
+    def overlap(X):
+        tree = BVHTree.FromPolygons([tuple(p) for p in X], hpolys)
+        return [(a, b) for a, b in tree.overlap(tree)
+                if a < b and not set(hpolys[a]) & set(hpolys[b])]
+
+    def at(pairs, X):
+        # each pair's centre at rest (Marv's frame) and its two faces' mean jaw weight
+        jg = mesh.vertex_groups["jaw"].index
+        jw = {}
+        for p in hpolys:
+            for v in p:
+                if v not in jw:
+                    jw[v] = sum(g.weight for g in me.vertices[v].groups if g.group == jg)
+        out = []
+        for a, b in pairs:
+            vs = hpolys[a] + hpolys[b]
+            c = [sum(rest[v][k] for v in vs) / len(vs) for k in range(3)]
+            out.append([round(x, 1) for x in c]
+                       + [round(sum(jw[v] for v in hpolys[f]) / len(hpolys[f]), 2) for f in (a, b)])
+        return out
     axis = mathutils.Vector(core._transform(m, 1.0, (1.0, 0.0, 0.0))).normalized()
     head_co = arm.data.bones["jaw"].head_local  # armature space
     rot = (mathutils.Matrix.Translation(head_co) @ mathutils.Matrix.Rotation(math.radians(deg), 4, axis)
            @ mathutils.Matrix.Translation(-head_co))
+    if glide_mm:
+        import face_shapes_core as fsc
+        g = core._transform(m, s, (0.0, -fsc.JAW_GLIDE_DOWN * glide_mm, glide_mm))
+        g = arm.matrix_world.inverted().to_3x3() @ mathutils.Vector(g)
+        rot = mathutils.Matrix.Translation(g) @ rot
     pb.matrix = rot @ pb.matrix
     context.view_layer.update()
     posed, n1 = evaluated()
@@ -639,12 +679,16 @@ def pose_jaw_check(context, mesh, face_doc, joints_doc, core, deg, report):
     lo_mid = min(lo, key=lambda i: abs(rest[i][0]))
     report["jaw_pose"] = {
         "deg": deg,
+        "glide_mm": glide_mm,
         "menton_moved_mm": math.dist(rest[ment], posed[ment]),
         # Marv's frame, so the sign says which way the jaw turned (down: opens)
         "menton_move_marv": [posed[ment][k] - rest[ment][k] for k in range(3)],
         "upper_lip_middle_moved_mm": math.dist(rest[up_mid], posed[up_mid]),
         "lower_lip_middle_moved_mm": math.dist(rest[lo_mid], posed[lo_mid]),
         "head_faces_turned_outside_mouth": flips,
+        "self_overlap_rest": len(overlap(rest)),
+        "self_overlap_posed": len(overlap(posed)),
+        "self_overlap_posed_at": at([p for p in overlap(posed) if p not in set(overlap(rest))], posed),
         "turned": turned,
     }
 
