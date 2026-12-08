@@ -129,3 +129,15 @@ def test_left_is_the_faces_own_left(head):
     ment = min(range(head["n"]), key=lambda i: math.dist(head["V"][i], lm["menton"]))
     assert sh["jawLeft"][ment][0] < 0
     assert all(head["V"][i][0] < 0 for i in sh["eyeBlinkLeft"])
+
+
+def test_tongue_out_moves_the_tip_and_keeps_the_root():
+    """H098: tongueOut alone (made for ICT's head, which has none): the tip TONGUE_OUT_MM
+    forward, the root still. Control: an empty tongue moves nothing."""
+    class F:
+        v = [[0.0, 0.0, 10.0], [0.0, 0.0, 30.0], [0.0, 0.0, 20.0]]
+        tongue = [0, 1, 2]
+    d = fs.tongue_out(F)
+    assert d[0] == (0.0, 0.0, 0.0) and d[1][2] == fs.TONGUE_OUT_MM and 0 < d[2][2] < fs.TONGUE_OUT_MM
+    F.tongue = []
+    assert fs.tongue_out(F) == {}

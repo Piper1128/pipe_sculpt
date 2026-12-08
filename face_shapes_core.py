@@ -452,6 +452,18 @@ class _Face:
         return out
 
 
+def tongue_out(F):
+    """tongueOut: the tongue's tip out, its root kept (F: _Face)."""
+    tz = [F.v[i][2] for i in F.tongue]
+    out = {}
+    if tz:
+        z0, z1 = min(tz), max(tz)
+        for i in F.tongue:
+            t = (F.v[i][2] - z0) / (z1 - z0)
+            out[i] = (0.0, -3.0 * t, TONGUE_OUT_MM * t)
+    return out
+
+
 def shapes(verts, faces, parts, jaw_w, face, sabotage_mirror=None):
     """{name: {vertex: (dx, dy, dz)}} for ARKIT_52, over verts (the head and the tongue,
     parts as tools/marv_face.py marks them, PART_TONGUE on the tongue). sabotage_mirror:
@@ -560,15 +572,7 @@ def shapes(verts, faces, parts, jaw_w, face, sabotage_mirror=None):
         wing = F.v[max(nose, key=lambda i: (s * F.v[i][0], -F.v[i][1]))]
         out["noseSneer" + nm] = F.blob([(wing, s)], 10.0, lambda p, s: (0.0, 3.0, 0.5))
 
-    # the tongue: its tip out, its root kept
-    tz = [F.v[i][2] for i in F.tongue]
-    tongue_out = {}
-    if tz:
-        z0, z1 = min(tz), max(tz)
-        for i in F.tongue:
-            t = (F.v[i][2] - z0) / (z1 - z0)
-            tongue_out[i] = (0.0, -3.0 * t, TONGUE_OUT_MM * t)
-    out["tongueOut"] = tongue_out
+    out["tongueOut"] = tongue_out(F)
 
     missing = set(ARKIT_52) - set(out)
     if missing or len(out) != 52:
