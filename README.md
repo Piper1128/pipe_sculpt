@@ -239,7 +239,9 @@ python tools/marv_to_unity.py joints.json out.fbx --obj body.obj --hand hand-L.o
 
 Crumpled seams (2026-12-03, bpy 5.1.2, Marv's eksempel-trunk bodies, Quadriflow 22k,
 Heat; `tests/verify_folds.py`: crossing triangle pairs / edges folded past 120° /
-corners inside the body when pushed 0.05 cm out):
+corners inside the body when pushed 0.05 cm out); since 2026-12-08 a corner is inside when the majority of three
+rays say so -- one ray miscounted grazed and missed hits, Marv lab errata 0015, so the
+trunk-heat male's rest inside below is 18 now, not 19):
 
 | body | `--no-untangle` | default (Untangle) |
 |---|---|---|
@@ -267,6 +269,9 @@ the nearest vertex in Marv's `exterior ... fingers` meshed with its bone groups,
 Heat; the body keeps Heat. A finger-tagged vertex never takes another finger's weight;
 three smoothing passes inside the hand. Measured on the male: leak 1062 -> 0, and curling
 one finger 70/80/55 degrees moves the other fingers at most 0.001 mm (Heat: 14.8 mm).
+Each hand is wound outwards and untangled against Marv's hand after its Quadriflow
+(2026-12-08, Marv lab errata 0015): its thumb root kept 2 folded edges at rest before. With
+it H069's male and female give rest 0/0/0 in `verify_folds`.
 
 `--split-viewmodel` exports the rigged body as three skinned meshes on one armature,
 `<name>_Arms`, `<name>_Head` and `<name>_Body`: each face goes to the part of the bone with
