@@ -435,6 +435,13 @@ its nearest knuckle only): a fist has 1 self-overlapping pair against 167 / 164 
 3 diffusion passes. H097 (supported): `--hand-islands` keeps, per side, the largest
 connected piece of the tagged region (`marv_hands.hand_islands`); without it the female's
 thigh faces nearest the hanging thumb went to thumb_03 (Marv errata 0017, 30 vertices).
+H098 (supported): `ict_head.py --expressions DIR --shapes OUT.json` carries ICT-FaceKit's 53
+expressions through the same ear map, spline, cranium squeeze and neck cut as the head
+(`face_ict_core.build(carry=...)`, `clip_below(carry=...)`) and names them as ARKit's
+(`arkit_from_ict`: X_L -> XLeft, browInnerUp and cheekPuff summed from their halves);
+`marv_to_unity.py --face-shapes-from OUT.json` puts them on the FBX, tongueOut still made.
+Per shape no more overlap than ICT's own, eyes covered at blink. Open: the expressions move
+the neck opening (jawOpen 17.6 mm), so the seam to the body tears (H099).
 Nose, mouth and eye depth and every blendshape's size have no ANSUR II dimension; they are assumed.
 
 Marv's example files (`joints-male.json`, `joints-female.json`, marv 703fd3f; up +Y,
