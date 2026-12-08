@@ -429,6 +429,12 @@ Marv's finger joints (the tip past his Distal by MakeHuman's ratio, assumed);
 `marv_to_unity --hand-groups BODY.obj --hand-groups-by-tags` weights the hand from the body
 OBJ's own bone groups: 0 vertices over 0.1 on another finger, a curled finger moves the
 others at most 0.002 mm. Seen in a fist: the palm's skin at the knuckles stands out.
+H096 (supported): `--hand-joint-band 18` blends the hand's weights across each joint by
+position (`marv_hands.joint_band_weights`, a smoothstep along the bone; a palm vertex with
+its nearest knuckle only): a fist has 1 self-overlapping pair against 167 / 164 with the
+3 diffusion passes. H097 (supported): `--hand-islands` keeps, per side, the largest
+connected piece of the tagged region (`marv_hands.hand_islands`); without it the female's
+thigh faces nearest the hanging thumb went to thumb_03 (Marv errata 0017, 30 vertices).
 Nose, mouth and eye depth and every blendshape's size have no ANSUR II dimension; they are assumed.
 
 Marv's example files (`joints-male.json`, `joints-female.json`, marv 703fd3f; up +Y,
