@@ -31,6 +31,11 @@ def main(argv=None):
     ap.add_argument("--no-ears", action="store_true", help="ICT's ears at their own size (H091's control)")
     ap.add_argument("--neck", action="store_true",
                     help="cut at Marv's junction and run down his neck; tags for marv_face (H092)")
+    ap.add_argument("--neck-cut-only", action="store_true",
+                    help="with --neck: the opening as cut, not moved onto Marv's frustum nor run down it "
+                         "(a body with its own neck, MakeHuman's: Marv lab H094)")
+    ap.add_argument("--neck-offset", type=float, default=0.0,
+                    help="mm along the junction plane's normal (up > 0) to cut at instead (H094)")
     ap.add_argument("--clip-snap", type=float, default=None,
                     help="mm; kept vertices this close over the cut go onto it (H092; 0 is the control)")
     a = ap.parse_args(argv)
@@ -42,7 +47,8 @@ def main(argv=None):
             return 2
         verts, faces, rep = face_ict_core.build(face, pairs=not a.no_pairs, eyes=not a.no_eyes,
                                                 cranium=not a.no_cranium, ears=not a.no_ears, neck=a.neck,
-                                                clip_snap=a.clip_snap)
+                                                clip_snap=a.clip_snap, neck_onto_frustum=not a.neck_cut_only,
+                                                neck_offset_mm=a.neck_offset)
         if a.overlaps:
             pairs = face_ref_core.overlapping_faces(verts, faces, range(len(faces)))
             rep["self_overlap_pairs"] = [list(p) for p in pairs]

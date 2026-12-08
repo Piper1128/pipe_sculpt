@@ -233,7 +233,7 @@ def clip_below(verts, faces, p0, n, which, snap=CLIP_SNAP_MM):
     return verts, out, loops
 
 
-def neck_opening(m, face, head_polys, snap=None):
+def neck_opening(m, face, head_polys, snap=None, onto_frustum=True, offset_mm=0.0):
     """The head's neck cut by Marv's junction plane (through throat and nape, holding the x
     axis: face_core.junction_point), its opening moved onto Marv's junction ring at each
     vertex's own angle, the move faded over NECK_FADE_RINGS rings, and the neck run down
@@ -246,6 +246,11 @@ def neck_opening(m, face, head_polys, snap=None):
     if n[1] < 0.0:
         n = [0.0, dz, -dy]
     snap = CLIP_SNAP_MM if snap is None else snap
+    if offset_mm:
+        # H094: the cut moved along the plane's normal (up > 0); the seam is bridged between
+        # this opening and the body's neck cut at the junction plane itself
+        ln = math.sqrt(sum(x * x for x in n))
+        T = [T[k] + offset_mm * n[k] / ln for k in range(3)]
     verts, faces, loops = clip_below(m.verts, m.faces, T, n, range(head_polys), snap=snap)
     if len(loops) != 1:
         raise ValueError("the junction plane cuts the head in %d loops" % len(loops))
@@ -255,6 +260,11 @@ def neck_opening(m, face, head_polys, snap=None):
     mm.tags["neck_opening"] = loop
     mm.compact()
     loop = mm.tags["neck_opening"]
+    if not onto_frustum:
+        # H094: the opening as the junction plane cuts ICT's neck, for a body whose own neck
+        # meets it there (MakeHuman's, H093); no move onto Marv's frustum, no neck run down it
+        return mm, {"opening_vertices": len(loop), "opening_max_move_mm": 0.0, "neck_faces": 0,
+                    "neck_rings": 0, "neck_end_y": None, "neck_end": 0}
     moves = {v: [junction_point(neck, mm.verts[v])[k] - mm.verts[v][k] for k in range(3)] for v in loop}
     nb = fr._adjacency(len(mm.verts), mm.faces)
     rd = fr.ring_distance(nb, loop, NECK_FADE_RINGS)
@@ -282,7 +292,7 @@ def junction_point(neck, p):
 
 
 def build(face, ref=None, pairs=True, eyes=True, cranium=True, ears=True, neck=False,
-          clip_snap=None):
+          clip_snap=None, neck_onto_frustum=True, neck_offset_mm=0.0):
     """(verts, faces, report). pairs=False keeps H086's seven alone, eyes=False leaves the
     eye rims where the spline puts them, cranium=False skips the scale (the controls)."""
     ref = ref or fr.load_reference(obj=REF_OBJ)
@@ -390,7 +400,8 @@ def build(face, ref=None, pairs=True, eyes=True, cranium=True, ears=True, neck=F
         rl2 = fr.reference_loops({**ref, "faces": ref["faces"][:HEAD_POLYS]})
         m.tags.update({"lip_line": list(rl2["lip_line"]), "eye_hole_left": list(rl2["eye_hole_left"]),
                        "eye_hole_right": list(rl2["eye_hole_right"])})
-        m, report["neck"] = neck_opening(m, face, HEAD_POLYS, snap=clip_snap)
+        m, report["neck"] = neck_opening(m, face, HEAD_POLYS, snap=clip_snap, onto_frustum=neck_onto_frustum,
+                                         offset_mm=neck_offset_mm)
         # face_core.write_obj's tags, which tools/marv_face.py reads (lips, eye holes)
         report["tags"] = {k: m.tags[k] for k in ("lip_line", "eye_hole_left", "eye_hole_right")}
         report["mesh"] = fc.topology(m)
