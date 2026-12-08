@@ -385,6 +385,14 @@ surface. The lips close at rest (1.07 / 0.96 mm, H089 5.80 / 5.35) but fold 40 /
 within 3 rings of the line (`folded_near_lips`; on the border 20), the female's nose moves
 +2.5 mm. Off by default. A stale `__pycache__` from a sabotage restored in the same second
 with the same size ran the sabotaged code once: clear it after a sabotage.
+Marv lab H091 (supported): the owner, 2026-12-08, »ICTs net, tilpasset Marvs mål«.
+`face_ict_core.build` / `tools/ict_head.py` carry ICT-FaceKit's head onto marv.face/1 by one
+thin-plate spline: H086's seven landmarks, the cranium's rear, widest points and 15 dome
+directions, the nape, the chin-neck corner, each ear (scaled whole to Marv's ear length, then
+moved by one offset) and the eye rims onto Marv's eyeballs + 0.5 mm; then the cranium behind
+the face scaled to (46). Both bodies: (46) 0 %, (13) -1.95 / -2.87 %, (14) -4.14 / -3.93 %, no
+skin inside the eyeballs, only ICT's own 64 overlapping pairs at its mouth corners. The old
+quad head (face_core, H070-H090) stays until the expressions (H093) hold on ICT's mesh.
 Nose, mouth and eye depth and every blendshape's size have no ANSUR II dimension; they are assumed.
 
 Marv's example files (`joints-male.json`, `joints-female.json`, marv 703fd3f; up +Y,
