@@ -29,6 +29,10 @@ def main(argv=None):
     ap.add_argument("--no-eyes", action="store_true", help="the eye rims where the spline puts them (H091's control)")
     ap.add_argument("--no-cranium", action="store_true", help="no scale to (46) (H091's control)")
     ap.add_argument("--no-ears", action="store_true", help="ICT's ears at their own size (H091's control)")
+    ap.add_argument("--neck", action="store_true",
+                    help="cut at Marv's junction and run down his neck; tags for marv_face (H092)")
+    ap.add_argument("--clip-snap", type=float, default=None,
+                    help="mm; kept vertices this close over the cut go onto it (H092; 0 is the control)")
     a = ap.parse_args(argv)
     try:
         with open(a.face, encoding="utf-8") as fh:
@@ -37,7 +41,8 @@ def main(argv=None):
             print("not marv.face/1: %r" % face.get("schema"), file=sys.stderr)
             return 2
         verts, faces, rep = face_ict_core.build(face, pairs=not a.no_pairs, eyes=not a.no_eyes,
-                                                cranium=not a.no_cranium, ears=not a.no_ears)
+                                                cranium=not a.no_cranium, ears=not a.no_ears, neck=a.neck,
+                                                clip_snap=a.clip_snap)
         if a.overlaps:
             pairs = face_ref_core.overlapping_faces(verts, faces, range(len(faces)))
             rep["self_overlap_pairs"] = [list(p) for p in pairs]
@@ -46,6 +51,8 @@ def main(argv=None):
         return 2
     with open(a.out, "w", encoding="utf-8") as fh:
         fh.write("o Head\n")
+        for name, ids in rep.get("tags", {}).items():
+            fh.write("# tag %s %s\n" % (name, " ".join(str(v + 1) for v in ids)))
         for p in verts:
             fh.write("v %.6f %.6f %.6f\n" % tuple(p))
         for f in faces:

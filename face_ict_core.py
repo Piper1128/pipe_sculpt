@@ -151,7 +151,138 @@ def scale_ears(V, ids, face):
     return out, fac
 
 
-def build(face, ref=None, pairs=True, eyes=True, cranium=True, ears=True):
+NECK_FADE_RINGS = 4        # assumed: the opening's move onto Marv's junction ring fades over these rings
+CLIP_SNAP_MM = 1.0          # assumed (H092): a kept vertex this close over the junction plane is moved
+                            # onto it and is the cut itself, no sliver (ICT's ring 0.87 mm over it
+                            # folded at jawOpen); ICT 1598, Marv's throat, lies on the plane
+
+
+def clip_below(verts, faces, p0, n, which, snap=CLIP_SNAP_MM):
+    """Faces `which` cut by the plane through p0 with normal n: what lies below goes, a face
+    across it keeps its part above with new vertices on its edges (one per edge, shared).
+    A vertex of a face in `which` within snap over the plane (or on it) is moved onto it and
+    is the cut itself: no edge from it gets a new vertex, and no sliver is left
+    between it and the cut. Faces of more than four
+    corners are fanned into triangles. Returns (verts, faces, the opening as loops of
+    vertices on the plane, each walked opposite to the kept faces)."""
+    d = [sum(n[k] * (q[k] - p0[k]) for k in range(3)) for q in verts]
+    verts = [list(q) for q in verts]
+    nn = math.sqrt(sum(x * x for x in n))
+    which = set(which)
+    for v in {v for fi in which for v in faces[fi]}:
+        if 0.0 < d[v] <= snap * nn or abs(d[v]) <= 1e-9 * nn:
+            verts[v] = [verts[v][k] - d[v] * n[k] / (nn * nn) for k in range(3)]
+            d[v] = 0.0
+    cut_v = {}
+    out = []
+
+    def on_edge(a, b):
+        key = (min(a, b), max(a, b))
+        if key not in cut_v:
+            t = d[a] / (d[a] - d[b])
+            verts.append([verts[a][k] + t * (verts[b][k] - verts[a][k]) for k in range(3)])
+            cut_v[key] = len(verts) - 1
+        return cut_v[key]
+
+    for fi, f in enumerate(faces):
+        if fi not in which or all(d[v] >= 0.0 for v in f):
+            out.append(list(f))
+            continue
+        if all(d[v] <= 0.0 for v in f):
+            continue
+        poly = []
+        for i in range(len(f)):
+            a, b = f[i], f[(i + 1) % len(f)]
+            if d[a] >= 0.0:
+                poly.append(a)
+            if (d[a] > 0.0 and d[b] < 0.0) or (d[a] < 0.0 and d[b] > 0.0):
+                poly.append(on_edge(a, b))
+        if len(poly) <= 4:
+            out.append(poly)
+        else:
+            out += [[poly[0], poly[k], poly[k + 1]] for k in range(1, len(poly) - 1)]
+    # the opening: edges used by one kept face, both ends on the plane, that were not a
+    # border before (ICT's eye and mouth borders stay out)
+    on = {v for v in range(len(d)) if d[v] == 0.0} | set(range(len(d), len(verts)))
+
+    def directed(fs):
+        e = {}
+        for f in fs:
+            for i in range(len(f)):
+                e[(f[i], f[(i + 1) % len(f)])] = 1
+        return e
+    before = directed(faces)
+    after = directed(out)
+    new_edges = {}
+    for (a, b) in after:
+        if (b, a) in after or a not in on or b not in on:
+            continue
+        if (a, b) in before and (b, a) not in before:
+            continue
+        new_edges[b] = a
+    loops, seen = [], set()
+    for s0 in new_edges:
+        if s0 in seen:
+            continue
+        lp, v = [], s0
+        while v not in seen and v in new_edges:
+            seen.add(v)
+            lp.append(v)
+            v = new_edges[v]
+        loops.append(lp)
+    return verts, out, loops
+
+
+def neck_opening(m, face, head_polys, snap=None):
+    """The head's neck cut by Marv's junction plane (through throat and nape, holding the x
+    axis: face_core.junction_point), its opening moved onto Marv's junction ring at each
+    vertex's own angle, the move faded over NECK_FADE_RINGS rings, and the neck run down
+    Marv's frustum to a level ring (face_core.extend_neck), as the quad head's (H072-H075).
+    ICT's own neck runs on 67 mm under the chin; Marv's throat is the chin-neck corner."""
+    neck = face["neck"]
+    T, B = neck["throat"], neck["nape"]
+    dy, dz = B[1] - T[1], B[2] - T[2]
+    n = [0.0, -dz, dy]
+    if n[1] < 0.0:
+        n = [0.0, dz, -dy]
+    snap = CLIP_SNAP_MM if snap is None else snap
+    verts, faces, loops = clip_below(m.verts, m.faces, T, n, range(head_polys), snap=snap)
+    if len(loops) != 1:
+        raise ValueError("the junction plane cuts the head in %d loops" % len(loops))
+    loop = loops[0]
+    mm = fc.Mesh(verts, faces)
+    mm.tags = {k: list(v) for k, v in m.tags.items()}
+    mm.tags["neck_opening"] = loop
+    mm.compact()
+    loop = mm.tags["neck_opening"]
+    moves = {v: [junction_point(neck, mm.verts[v])[k] - mm.verts[v][k] for k in range(3)] for v in loop}
+    nb = fr._adjacency(len(mm.verts), mm.faces)
+    rd = fr.ring_distance(nb, loop, NECK_FADE_RINGS)
+    # each vertex near the opening follows its nearest opening vertex's move, faded by ring
+    opening_move = max(math.sqrt(sum(x * x for x in mv)) for mv in moves.values())
+    near = {}
+    for v, k in rd.items():
+        if k == 0:
+            continue
+        o = min(loop, key=lambda u: math.dist(mm.verts[u], mm.verts[v]))
+        near[v] = (o, 1.0 - k / NECK_FADE_RINGS)
+    for v in loop:
+        mm.verts[v] = [mm.verts[v][k] + moves[v][k] for k in range(3)]
+    for v, (o, w) in near.items():
+        mm.verts[v] = [mm.verts[v][k] + w * moves[o][k] for k in range(3)]
+    n_faces = len(mm.faces)
+    end = fc.extend_neck(mm, face)
+    return mm, {"opening_vertices": len(loop), "opening_max_move_mm": opening_move,
+                "neck_faces": len(mm.faces) - n_faces, "neck_rings": mm.tags["neck_rings"],
+                "neck_end_y": fc.neck_end_y(face), "neck_end": len(end)}
+
+
+def junction_point(neck, p):
+    return fc.junction_point(neck, fc.neck_angle(neck, p))
+
+
+def build(face, ref=None, pairs=True, eyes=True, cranium=True, ears=True, neck=False,
+          clip_snap=None):
     """(verts, faces, report). pairs=False keeps H086's seven alone, eyes=False leaves the
     eye rims where the spline puts them, cranium=False skips the scale (the controls)."""
     ref = ref or fr.load_reference(obj=REF_OBJ)
@@ -255,5 +386,14 @@ def build(face, ref=None, pairs=True, eyes=True, cranium=True, ears=True):
                                  for side in ("left", "right")},
         "verts": len(m.verts), "faces": len(m.faces),
     }
+    if neck:
+        rl2 = fr.reference_loops({**ref, "faces": ref["faces"][:HEAD_POLYS]})
+        m.tags.update({"lip_line": list(rl2["lip_line"]), "eye_hole_left": list(rl2["eye_hole_left"]),
+                       "eye_hole_right": list(rl2["eye_hole_right"])})
+        m, report["neck"] = neck_opening(m, face, HEAD_POLYS, snap=clip_snap)
+        # face_core.write_obj's tags, which tools/marv_face.py reads (lips, eye holes)
+        report["tags"] = {k: m.tags[k] for k in ("lip_line", "eye_hole_left", "eye_hole_right")}
+        report["mesh"] = fc.topology(m)
+        report["inconsistent_edges"] = fc.inconsistent_edges(m)
     return m.verts, m.faces, report
 

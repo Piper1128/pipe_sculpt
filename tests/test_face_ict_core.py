@@ -73,3 +73,33 @@ def test_the_ears_take_marvs_length_and_without_the_scale_keep_icts(face, ref):
         assert abs(r["ear_length_mm"][side] - r["ear_length_target_mm"][side]) < 1.0
     _, _, c = fi.build(face, ref=ref, ears=False)
     assert all(abs(c["ear_length_mm"][s] - c["ear_length_target_mm"][s]) > 3.0 for s in ("left", "right"))
+
+
+def _tube(dz, n=8):
+    """A tube round the z axis (radius 10): rings at z -2 (under the plane z = 0), dz over
+    it and 3, one vertex of the middle ring exactly on the plane; quads facing out."""
+    rows = [-2.0, dz, 3.0]
+    verts = [[10.0 * math.cos(2 * math.pi * i / n), 10.0 * math.sin(2 * math.pi * i / n), z]
+             for z in rows for i in range(n)]
+    verts[n + 2][2] = 0.0
+    faces = [[r * n + i, r * n + (i + 1) % n, (r + 1) * n + (i + 1) % n, (r + 1) * n + i]
+             for r in range(2) for i in range(n)]
+    return verts, faces
+
+
+def test_clip_leaves_no_sliver_and_no_double_on_the_plane():
+    """Marv lab H092: a vertex on the plane (ICT 1598, Marv's throat) is the cut itself, and a
+    vertex 0.5 mm over it is moved onto it: the opening is row 1, no new vertex, no edge under
+    snap. The control, snap 0: a new vertex at the on-plane vertex's place (a zero-length
+    edge, Blender's heat fails) and a 0.5 mm sliver."""
+    verts, faces = _tube(0.5)
+    v, f, loops = fi.clip_below(verts, faces, (0.0, 0.0, 0.0), (0.0, 0.0, 1.0), range(len(faces)))
+    assert len(v) == len(verts) and len(loops) == 1 and sorted(loops[0]) == list(range(8, 16))
+    assert all(abs(v[i][2]) < 1e-12 for i in loops[0])
+    edges = {(min(a, b), max(a, b)) for g in f for a, b in zip(g, g[1:] + g[:1])}
+    assert min(math.dist(v[a], v[b]) for a, b in edges) >= 3.0 - 1e-9
+    v0, f0, loops0 = fi.clip_below(verts, faces, (0.0, 0.0, 0.0), (0.0, 0.0, 1.0),
+                                   range(len(faces)), snap=0.0)
+    edges0 = {(min(a, b), max(a, b)) for g in f0 for a, b in zip(g, g[1:] + g[:1])}
+    short = min(math.dist(v0[a], v0[b]) for a, b in edges0)
+    assert len(v0) > len(verts) and short < 0.5 + 1e-9
