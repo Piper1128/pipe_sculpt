@@ -71,7 +71,7 @@ def test_subdivided_head(head):
     assert r["mesh"]["borders"] == 3 and r["mesh"]["euler"] == -1
     assert r["inconsistent_edges"] == 0
     assert min(r["mesh_rings"].values()) >= 6
-    assert r["flipped_faces"] == {"fit": 0, "ears": 0, "squaring": 0}
+    assert {k: v for k, v in r["flipped_faces"].items() if k != "reference"} == {"fit": 0, "ears": 0, "squaring": 0}
 
 
 def test_landmarks_within_1_mm(head):
@@ -111,7 +111,7 @@ def test_chin_arc_control_without_fit(face):
 
 
 def test_swapped_pupils_fold_the_fit(face):
-    _, r = fc.build_head(face, swap_targets=("pupil_left", "pupil_right"))
+    _, r = fc.build_head(face, swap_targets=("pupil_left", "pupil_right"), reference=False)
     assert r["flipped_faces"]["fit"] > 0
 
 
@@ -140,10 +140,10 @@ def test_cage_on_marvs_cranium_and_squaring_on_its_plane():
     on = fc.build_cage(face)
     worst = max(abs(_cranium_residual(cr, on.verts[v])) for v in on.tags["anchor"])
     assert worst < 1e-9
-    _, r = fc.build_head(face)
+    _, r = fc.build_head(face, reference=False)
     assert r["cranium"] and abs(r["girth_plane_y"] - cr["girth_y"]) < 1e-9
     off_face = {k: v for k, v in face.items() if k != "cranium"}
     off = fc.build_cage(off_face)
     assert max(abs(_cranium_residual(cr, off.verts[v])) for v in off.tags["anchor"]) > 1e-3
-    _, r0 = fc.build_head(face, cranium=False)
+    _, r0 = fc.build_head(face, cranium=False, reference=False)
     assert not r0["cranium"] and abs(r0["girth_plane_y"] - cr["girth_y"]) > 1e-3

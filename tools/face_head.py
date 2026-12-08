@@ -1,7 +1,7 @@
 """Build the quad head from Marv's face landmarks (marv.face/1) and write it as OBJ.
 
     python3 tools/face_head.py FACE.json OUT.obj [--report R.json]
-        [--no-fit] [--no-anchors] [--no-widen] [--no-neck] [--no-neck-down] [--no-cranium] [--no-lids] [--swap A B]
+        [--no-fit] [--no-anchors] [--no-widen] [--no-neck] [--no-neck-down] [--no-cranium] [--no-lids] [--no-reference] [--swap A B]
 
 Pure Python (face_core.py), no Blender. The report holds the topology, the loops around
 the eyes and the mouth, the flips per deformation step, every landmark's error and the
@@ -38,6 +38,8 @@ def main(argv=None):
                     help="leave the eye holes off the eyeballs (Marv lab H078's control)")
     ap.add_argument("--no-cranium", action="store_true",
                     help="ignore marv.face/1's cranium (H076's control): the exterior's ellipsoid")
+    ap.add_argument("--no-reference", action="store_true",
+                    help="leave the face between the landmarks as the spline left it (Marv lab H086's control)")
     ap.add_argument("--swap", nargs=2, metavar=("A", "B"))
     a = ap.parse_args(argv)
     try:
@@ -48,7 +50,7 @@ def main(argv=None):
             return 2
         m, report = face_core.build_head(face, fit=not a.no_fit, anchors=not a.no_anchors,
                                          widen=not a.no_widen, neck=not a.no_neck,
-                                         neck_down=not a.no_neck_down, cranium=not a.no_cranium, lids=not a.no_lids,
+                                         neck_down=not a.no_neck_down, cranium=not a.no_cranium, lids=not a.no_lids, reference=not a.no_reference,
                                          swap_targets=tuple(a.swap) if a.swap else None)
     except (OSError, ValueError, KeyError) as e:
         print("could not build: %s" % e, file=sys.stderr)

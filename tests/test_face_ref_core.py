@@ -1,0 +1,99 @@
+"""face_ref_core: the face between Marv's landmarks laid on ICT-FaceKit's head (Marv lab H086).
+
+Each check has a control that must fail beside it. The fixture is the one test_face_core
+uses (mv-cli face, female, pose 0).
+"""
+from __future__ import annotations
+
+import json
+import math
+import os
+
+import pytest
+
+import face_core as fc
+import face_ref_core as fr
+
+DATA = os.path.join(os.path.dirname(__file__), "data", "marv_face_female_p0.json")
+
+
+@pytest.fixture(scope="module")
+def face():
+    with open(DATA, encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+@pytest.fixture(scope="module")
+def heads(face):
+    return fc.build_head(face), fc.build_head(face, reference=False)
+
+
+def test_reference_data_is_ict_cut_and_licensed():
+    ref = fr.load_reference()
+    assert len(ref["verts"]) == 11248 and len(ref["faces"]) == 11144 and ref["face_polygons"] == 9230
+    with open(os.path.join(fr.REF_DIR, "LICENSE"), encoding="utf-8") as fh:
+        text = fh.read()
+    assert "MIT License" in text and "USC Institute for Creative Technologies" in text
+    # mirrored into Marv's frame: the subject's left pupil at -x
+    assert ref["landmarks"]["pupil_left"][0] < 0 < ref["landmarks"]["pupil_right"][0]
+
+
+def test_reference_loops_are_the_mouth_and_the_eyes():
+    ref = fr.load_reference()
+    rl = fr.reference_loops(ref)
+    v = ref["verts"]
+    cx = lambda lp: sum(v[i][0] for i in lp) / len(lp)
+    assert abs(cx(rl["lip_line"])) < 1e-6
+    assert cx(rl["eye_hole_left"]) < -20 and cx(rl["eye_hole_right"]) > 20
+    assert len(rl["outer"]) > max(len(rl[k]) for k in ("lip_line", "eye_hole_left", "eye_hole_right"))
+
+
+def test_loop_rays_mirror_with_the_loop():
+    loop = [[30 + 10 * math.cos(a) + 2 * math.sin(3 * a), 5 * math.sin(a), 0.0]
+            for a in (2 * math.pi * k / 23 for k in range(23))]
+    mirrored = [[-p[0], p[1], p[2]] for p in reversed(loop)]
+    a, b = fr.loop_rays(loop), fr.loop_rays(mirrored)
+    k = fr.LOOP_RAYS
+    # the ray at angle j on one is the ray at angle pi - j on the other
+    worst = max(math.dist(a[j], [-b[(k // 2 - j) % k][0], b[(k // 2 - j) % k][1], 0.0]) for j in range(k))
+    assert worst < 1e-9
+
+
+def test_surface_along_finds_the_plane_in_front():
+    verts = [[-50, -50, 10], [50, -50, 10], [50, 50, 10], [-50, 50, 10]]
+    s = fr.Surface(verts, [[0, 1, 2, 3]])
+    q, fi, t = s.along([3.0, 4.0, 0.0], [0.0, 0.0, 1.0])
+    assert fi == 0 and abs(t - 10.0) < 1e-9 and abs(q[2] - 10.0) < 1e-9
+    # control: facing away (normal outside NORMAL_COS) it is not taken
+    assert s.along([3.0, 4.0, 0.0], [0.0, 0.0, -1.0]) is None
+
+
+def test_reference_moves_the_cheeks_and_not_the_landmarks(heads):
+    (m, r), (m0, r0) = heads
+    assert r["reference"] is not None and r0["reference"] is None
+    lm, lm0 = fc.landmark_points(m), fc.landmark_points(m0)
+    moved = {k: math.dist(lm[k], lm0[k]) for k in lm if not k.startswith("pupil_")}
+    assert max(moved.values()) < 1e-6
+    # the cheeks: vertices in front of the tragia, beside the nose, between the eyes and the chin
+    py, my = lm["pupil_left"][1], lm["menton"][1]
+    cheek = [i for i, p in enumerate(m0.verts[:len(m.verts)])
+             if 25 < abs(p[0]) < 60 and my + 25 < p[1] < py - 10 and p[2] > lm["sellion"][2] - 60]
+    out = sum(m.verts[i][2] - m0.verts[i][2] for i in cheek) / len(cheek)
+    assert out > 3.0   # forward: the template's cheeks lay too deep (2026-12-08 comparison)
+
+
+def test_reference_keeps_the_arcs(heads):
+    (_, r), (_, r0) = heads
+    t = r["targets"]
+    assert abs(r["head_circumference_mm"] / t["head_circumference"] - 1) < 0.01
+    assert abs(r["chin_arc_mm"] / t["bitragion_chin_arc"] - 1) < 0.03
+    # turned faces are reported, not judged (the nose wedge turns its underside by design,
+    # Marv lab H086); the mesh stays consistently wound
+    assert r["inconsistent_edges"] == 0
+
+
+def test_pupils_stay_over_the_eye_holes(heads):
+    """The pupil landmark is its eye hole's centre; laid on the reference's lid opening it
+    sits behind the cornea (anatomy, not a miss), so only x and y are held."""
+    (_, r), _ = heads
+    assert max(r["pupil_xy_error_after_reference_mm"].values()) < 2.0   # H086 (2)

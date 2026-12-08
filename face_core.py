@@ -1036,7 +1036,9 @@ def apply_lids(m, face):
                     if w not in seen:
                         seen.add(w)
                         nxt.append(w)
-                        src = min((u for u in nb[w] if u in move or u in step),
+                        # only the earlier rings: a vertex of this ring, met first in the
+                        # set's order, would make the two eyes differ (H086)
+                        src = min((u for u in nb[w] if u in move or (u in step and step[u][1] < k)),
                                   key=lambda u: math.dist(m.verts[u], m.verts[w]))
                         base = move[src] if src in move else step[src][0]
                         step[w] = (base, k)
@@ -1058,7 +1060,7 @@ def apply_lids(m, face):
 
 
 def build_head(face, *, fit=True, anchors=True, widen=True, swap_targets=None, neck=True,
-               neck_down=True, cranium=True, lids=True):
+               neck_down=True, cranium=True, lids=True, reference=True):
     """The head: cage, one Catmull-Clark pass, the landmark fit, the cranium squared to
     head circumference (46).
 
@@ -1068,8 +1070,9 @@ def build_head(face, *, fit=True, anchors=True, widen=True, swap_targets=None, n
     neck (the opening put on Marv's neck, when the file has one: marv.face/1's 'neck');
     neck_down (then the head's own neck run down the frustum to neck_end_y, H073);
     cranium (the cage on Marv's cranium and the squaring on its girth plane, when the file
-    has one: marv.face/1's 'cranium', H076; off, the exterior's ellipsoid as before).
-    Returns (mesh, report)."""
+    has one: marv.face/1's 'cranium', H076; off, the exterior's ellipsoid as before);
+    reference (the face's form between the landmarks laid onto ICT-FaceKit's neutral head
+    carried to Marv's landmarks, face_ref_core, H086; needs fit). Returns (mesh, report)."""
     if not cranium and "cranium" in face:
         face = {k: v for k, v in face.items() if k != "cranium"}
     neck_doc = face.get("neck") if neck else None
@@ -1113,6 +1116,34 @@ def build_head(face, *, fit=True, anchors=True, widen=True, swap_targets=None, n
             m, centre, face["head_ellipsoid"]["semi_axes"], y_start, target["head_circumference"])))
         n_max, y_g = out["r"]
     square_move = max(math.dist(a, b) for a, b in zip(pre_square, m.verts))
+    lm_fit = landmark_points(m)
+    ref_report = None
+    if reference and fit:
+        import face_ref_core  # noqa: PLC0415 -- a sibling pure module; tools put the root on sys.path
+        out_ref = {}
+        target_arcs = {c["name"]: c["measured_mm"] for c in face["checks"]}
+
+        def accept_arcs(mm):
+            lmm = landmark_points(mm)
+            if abs(chin_arc(mm, lmm) / target_arcs["bitragion_chin_arc"] - 1.0) > REF_CHIN_ARC_TOL:
+                return False
+            if "neck" in face:
+                sub = submandibular_arc(mm, lmm, face["neck"]["throat"])
+                if abs(sub / target_arcs["bitragion_submandibular_arc"] - 1.0) > REF_SUB_ARC_TOL:
+                    return False
+            return True
+        held = set()
+        for k, vs in m.tags.items():
+            name = k.split(":", 1)[-1]
+            if k.startswith("lm:") and not name.startswith("pupil_"):
+                held.update(vs)
+            elif k.startswith("lme:") and not name.startswith("pupil_"):
+                a, b = vs
+                held.add(m.tags["edge_point"][(min(a, b), max(a, b))])
+        step("reference", lambda: out_ref.update(r=face_ref_core.apply_reference(
+            m, face, tgt, thin_plate=thin_plate, loop_now=_loop_now, side_of=_side_of,
+            held_landmarks=sorted(held), brow_y=y_start, accept=accept_arcs)))
+        ref_report = out_ref["r"]
     ext1 = extents_above(m, centre, y_start)
     lm = landmark_points(m)
     g_max, g_at = max_girth_above(m, y_g, lm["vertex"][1] - 1.0)
@@ -1135,7 +1166,10 @@ def build_head(face, *, fit=True, anchors=True, widen=True, swap_targets=None, n
         "mesh_rings": mouth_eye_rings(m),
         "inconsistent_edges": inconsistent_edges(m),
         "flipped_faces": flips,
-        "landmark_error_mm": {k: math.dist(lm[k], tgt[k]) for k in FIT_NAMES + EAR_RIMS},
+        "landmark_error_mm": {k: math.dist(lm_fit[k], tgt[k]) for k in FIT_NAMES + EAR_RIMS},
+        "landmark_error_after_reference_mm": {k: math.dist(lm[k], tgt[k]) for k in FIT_NAMES + EAR_RIMS},
+        "pupil_xy_error_after_reference_mm": {k: math.hypot(lm[k][0] - tgt[k][0], lm[k][1] - tgt[k][1])
+                                              for k in ("pupil_left", "pupil_right")},
         "anchor_error_after_fit_mm": anchor_err,
         "girth_plane_y": y_g,
         "girth_before_squaring_mm": girth_before,
@@ -1153,6 +1187,7 @@ def build_head(face, *, fit=True, anchors=True, widen=True, swap_targets=None, n
                     "bitragion_submandibular_arc": target["bitragion_submandibular_arc"]},
     }
     report.update(extra)
+    report["reference"] = ref_report
     if lids and "joints" in face:
         before = face_normals(m)
         report["lids"] = apply_lids(m, face)
@@ -1177,6 +1212,10 @@ def build_head(face, *, fit=True, anchors=True, widen=True, swap_targets=None, n
             "flipped_faces_head_kept": flipped(before, face_normals(m)[:len(before)]),
         })
     return m, report
+
+
+REF_CHIN_ARC_TOL = 0.025   # assumed: inside H071's 3 % for (13), with a margin
+REF_SUB_ARC_TOL = 0.045    # assumed: inside H072's 5 % for (14), with a margin
 
 
 OBJ_TAGS = ("lip_line", "eye_hole_left", "eye_hole_right", "nose")
