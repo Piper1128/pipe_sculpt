@@ -373,6 +373,11 @@ head); `edge_point_levels` carries the loops through both; step 2's spline takes
 max(7, ceil(n/400))-th held vertex. About 190 s a head. Male: face median to ICT 1.19 mm
 (1.51 at one pass). Refuted on the female: (14) lengthens, the lower face stops at 0.445 of
 the way, 28 overlaps under jawOpen; the eye shapes turn 1-4 faces (EYE_RINGS is in rings).
+Marv lab H089: `apply_reference(arc_planes=...)` backs off only within `ARC_BAND_MM` 15 of
+(13)'s and (14)'s planes (`--arcs-whole-lower-face` is H088's whole lower face); the eye shapes
+and the blink follow the rim by 1 - d / `EYE_REACH_MM` 7.4 (`eye_skin`). Both bodies: form and
+measures hold, 0 overlaps at rest and under jawOpen, female cheeks -0.77 mm from ICT. Refuted:
+eyeBlink / eyeLook turn 1-3 faces at the lower lid's edge.
 Nose, mouth and eye depth and every blendshape's size have no ANSUR II dimension; they are assumed.
 
 Marv's example files (`joints-male.json`, `joints-female.json`, marv 703fd3f; up +Y,
