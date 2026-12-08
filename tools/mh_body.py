@@ -153,6 +153,9 @@ def main():
     ap.add_argument("--no-crotch-knot", action="store_true", help="the bones' stretch uniform (control)")
     ap.add_argument("--neck-head", help="H094: the head OBJ (ict_head.py --neck --neck-cut-only --neck-offset -24) "
                     "whose section in the junction plane the neck is fitted to")
+    ap.add_argument("--head-shift", action="store_true",
+                    help="H094 development: the head's carrier moved by the neck's offset before the spline "
+                         "(male: 0, 38.8, -44.2 mm; seam bend 127 deg, so off by default)")
     ap.add_argument("--face", help="H094: marv.face/1 (the junction plane through throat and nape)")
     ap.add_argument("--clav-share", type=float, default=mb.CLAV_SHARE)
     a = ap.parse_args(args_after_dashes())
@@ -175,7 +178,8 @@ def main():
     rep["mh_rest_overlaps"] = overlaps(V, F)
     rep.update(arms_deg=arms, legs_deg=legs, pose_drop=drop, unweighted=unw)
     Vm, Fm, JPm = mb.to_marv(posed, F, JP, JP["l-upper-leg"][2])
-    Vb, heel = mb.bone_map(Vm, W, JPm, MJ, Q["foot_length"], None if a.no_crotch_knot else Q["crotch_height"])
+    crotch = None if a.no_crotch_knot else Q["crotch_height"]
+    Vb, heel = mb.bone_map(Vm, W, JPm, MJ, Q["foot_length"], crotch)
     rep["mh_heel_to_toe_mm"] = heel
     rep["before"] = table(mb.measure(Vb, Fm, MJ, Q))
     neck = None
@@ -185,6 +189,14 @@ def main():
         hv, hf = mb.read_obj(a.neck_head)
         neck = (hv, hf, p0, n0)
         ring = mb.neck_ring(hv, hf, p0, n0)
+        if a.head_shift:
+            # the head's carrier moved by the neck's offset, twice (the neck follows by its share)
+            shift = [0.0, 0.0, 0.0]
+            for _ in range(2):
+                d = mb.neck_offset(Vb, Fm, ring, p0, n0)
+                shift = [shift[k] + d[k] for k in range(3)]
+                Vb, heel = mb.bone_map(Vm, W, JPm, MJ, Q["foot_length"], crotch, head_shift=shift)
+            rep["head_shift_mm"] = [round(x, 2) for x in shift]
         rep["neck_gap_before_mm"] = [round(x, 2) for x in mb.neck_gap(Vb, Fm, ring, p0, n0)]
     Vf, rounds = mb.fit_sections(Vb, Fm, MJ, Q, a.iterations, dense=not a.no_dense, crotch_r=a.crotch_r,
                                  log=lambda s: print(s, flush=True), neck=neck)

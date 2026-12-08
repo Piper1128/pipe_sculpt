@@ -169,7 +169,7 @@ def _along(p, h, t):
     return _dot(_sub(p, h), _mul(a, 1 / _norm(a)))
 
 
-def bone_map(verts, weights, JP, MJ, foot_length, crotch_y=None):
+def bone_map(verts, weights, JP, MJ, foot_length, crotch_y=None, head_shift=None):
     """MakeHuman's posed body (Marv's frame) onto Marv's joints MJ: one carrier per bone,
     blended by the vertex's weights. crotch_y: Marv's crotch height; the spine's and the
     thighs' stretch then carry MakeHuman's crotch level there (MakeHuman's crotch lies 91 mm
@@ -183,7 +183,10 @@ def bone_map(verts, weights, JP, MJ, foot_length, crotch_y=None):
     T = {"spine": segment(hips, JP["neck"], MJ["Hips"], MJ["Neck"],
                           knot(hips, JP["neck"], MJ["Hips"], MJ["Neck"]))}
     s_body = (MJ["Neck"][1] - MJ["Hips"][1]) / (JP["neck"][1] - hips[1])
-    T["head"] = uniform(JP["neck"], MJ["Neck"], s_body)
+    # head_shift (H094): the head's carrier moved so MakeHuman's neck meets the head's opening;
+    # the neck between, weighted to head and spine, leans by its share
+    hs = head_shift if head_shift is not None else [0.0, 0.0, 0.0]
+    T["head"] = uniform(JP["neck"], _add(MJ["Neck"], list(hs)), s_body)
     heel = {}
     for s, S in SIDE.items():
         cl = JP[f"{s}-clavicle"]
@@ -471,6 +474,14 @@ def _neck_pairs(V, F, ring, p0, n, per, front_only=False):
     if front_only:  # under the plane the back is MakeHuman's trapezius, not its neck
         P = [x for x in P if x[2] > C[2]]
     return [(x, _on_polygon(ring, Cr, u, v, math.atan2((x - C) @ v, (x - C) @ u))) for x in P]
+
+
+def neck_offset(V, F, ring, p0, n):
+    """The head's opening's centre less the centre of the body's section in the junction
+    plane (mm): how far MakeHuman's neck stands off the head's (H094)."""
+    n = np.asarray(n, float) / np.linalg.norm(n)
+    P = section(np.asarray(V, float), F, p0, n)["points"]
+    return (ring.mean(0) - P.mean(0)).tolist()
 
 
 def neck_gap(V, F, ring, p0, n):
