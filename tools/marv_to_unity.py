@@ -183,8 +183,10 @@ def _run(args, report):
         # Marv's up is +y, and the joints' matrix sends up to +z.
         up = core._transform(parsed["matrix"], parsed["scale"], (0.0, args.hand_cut, 0.0))
         try:
+            wops = sys.modules[f"{_ADDON_NAME}.workflow_ops"]
             marv_hands.join_hands(bpy.context, mesh, hands, up[2],
-                                  args.hand_band * parsed["scale"], args.hand_faces, report)
+                                  args.hand_band * parsed["scale"], args.hand_faces, report,
+                                  untangle=None if args.no_untangle else wops._untangle)
         except Exception as e:  # noqa: BLE001 -- the report carries it
             report["notes"].append(f"join_hands: {e!r}")
             return 1

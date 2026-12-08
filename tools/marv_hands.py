@@ -171,7 +171,7 @@ def _bisect_delete(bm, bmesh, z, keep_above):
                            clear_inner=keep_above)
 
 
-def join_hands(context, body, hands, cut_z, band, hand_faces, report):
+def join_hands(context, body, hands, cut_z, band, hand_faces, report, untangle=None):
     """Join each (verts, faces, side) hand onto `body` at the plane z = cut_z (m)."""
     import bmesh
     import bpy
@@ -187,12 +187,29 @@ def join_hands(context, body, hands, cut_z, band, hand_faces, report):
         ob.select_set(True)
         context.view_layer.objects.active = ob
         source_faces = len(ob.data.polygons)
+        # Quadriflow replaces the mesh in place; keep Marv's for Untangle to project onto.
+        source = bpy.data.objects.new(me.name + "_source", me.copy()) if untangle else None
         bpy.ops.object.quadriflow_remesh(target_faces=hand_faces, use_preserve_boundary=False,
                                          use_mesh_symmetry=False, use_preserve_sharp=False,
                                          seed=0)
         retopo_faces = len(ob.data.polygons)
         if retopo_faces == source_faces:
             raise RuntimeError(f"Quadriflow left the {side} hand as it was ({source_faces} faces)")
+        # The body's retopo is untangled (workflow_retopo); the hand's was not, and
+        # its thumb root kept 2 folded edges at rest (Marv lab H068 (6), errata 0013).
+        # Untangle on the closed hand, before the cap comes off.
+        hand_untangle = None
+        # Quadriflow's hand came out wound inwards: every corner pushed out along
+        # its normal landed inside, and Untangle relaxed the whole hand (measured
+        # 2026-12-08: 5652 of 5652 corners "bad" in every round). Wind it outwards.
+        bm = bmesh.new()
+        bm.from_mesh(ob.data)
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+        bm.to_mesh(ob.data)
+        bm.free()
+        if untangle:
+            hand_untangle = untangle(ob, source)
+            bpy.data.objects.remove(source)
         # A clean ring: everything at or above 2 mm under the cube's top goes.
         bm = bmesh.new()
         bm.from_mesh(ob.data)
@@ -243,6 +260,7 @@ def join_hands(context, body, hands, cut_z, band, hand_faces, report):
         bm.to_mesh(body.data)
         bm.free()
         entries.append({"side": side, "hand_retopo_faces": retopo_faces,
+                        "hand_untangle": str(hand_untangle) if untangle else "off",
                         "hand_faces": len(ob.data.polygons),
                         "body_faces_removed": len(region)})
 
