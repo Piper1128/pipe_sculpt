@@ -73,6 +73,7 @@ def _args():
     # groups around each hand) instead of Heat; the body keeps Heat (Marv lab H069).
     p.add_argument("--hand-groups", action="append", default=[])
     p.add_argument("--face-shapes-from", default=None)  # H098: ict_head.py --shapes JSON (ICT's expressions)
+    p.add_argument("--face-shapes-neck-carry", type=float, default=0.0)  # H100: mm the expressions' neck move reaches onto the body
     p.add_argument("--hand-groups-by-tags", action="store_true")  # H095: the region from the tags, no welded hand
     p.add_argument("--hand-groups-passes", type=int, default=3)  # smoothing rounds of the hand's weights
     p.add_argument("--hand-groups-hold-fingers", action="store_true")  # H096 development: only the palm blends
@@ -324,7 +325,8 @@ def _run(args, report):
                     with open(args.face_shapes_from, encoding="utf-8") as fh:
                         sf = _json.load(fh)
                 marv_face.add_shapes(mesh, *shape_in, face_doc, doc, core, face_shapes_core, report,
-                                     sabotage_mirror=args.face_shapes_sabotage_mirror, shapes_from=sf)
+                                     sabotage_mirror=args.face_shapes_sabotage_mirror, shapes_from=sf,
+                                     neck_carry_mm=args.face_shapes_neck_carry)
         except Exception as e:  # noqa: BLE001 -- the report carries it
             import traceback
             report["notes"].append(f"weight_face: {e!r}")

@@ -792,14 +792,87 @@ def add_tongue(mesh, tongue_verts, tongue_faces, n_head, joints_doc, core, repor
     report.setdefault("face_shapes", {})["tongue_vertices"] = len(new)
 
 
+NECK_CARRY_K = 3
+
+
+def neck_opening_of(faces):
+    """The head OBJ's longest boundary loop by vertex count (its neck opening; the others are
+    the eyes' holes), as a set of head indices."""
+    use = {}
+    for f in faces:
+        for a in range(len(f)):
+            e = (min(f[a], f[(a + 1) % len(f)]), max(f[a], f[(a + 1) % len(f)]))
+            use[e] = use.get(e, 0) + 1
+    adj = {}
+    for (a, b), c in use.items():
+        if c == 1:
+            adj.setdefault(a, set()).add(b)
+            adj.setdefault(b, set()).add(a)
+    best, seen = set(), set()
+    for s0 in adj:
+        if s0 in seen:
+            continue
+        st, comp = [s0], set()
+        while st:
+            x = st.pop()
+            if x not in comp:
+                comp.add(x)
+                st.extend(adj[x])
+        seen |= comp
+        if len(comp) > len(best):
+            best = comp
+    return best
+
+
+def neck_carry(me, to_mesh, faces, sh, to_marv, reach):
+    """{name: {mesh vertex: (dx, dy, dz)}} for the vertices off the head within reach (mm,
+    Marv's frame) of the head's neck opening: the opening's moves, inverse-distance from its
+    NECK_CARRY_K nearest vertices, times a smoothstep 1 at the opening, 0 at reach."""
+    ring = sorted(neck_opening_of(faces))
+    on_head = set(to_mesh.values())
+    R = [to_marv(me.vertices[to_mesh[k]].co) for k in ring]
+    near = []
+    for i in range(len(me.vertices)):
+        if i in on_head:
+            continue
+        p = to_marv(me.vertices[i].co)
+        ds = sorted((math.dist(p, q), j) for j, q in enumerate(R))[:NECK_CARRY_K]
+        if ds[0][0] >= reach:
+            continue
+        t = ds[0][0] / reach
+        w = 1.0 - t * t * (3.0 - 2.0 * t)
+        inv = [(1.0 / max(d, 1e-6), j) for d, j in ds]
+        tot = sum(a for a, _ in inv)
+        near.append((i, w, [(a / tot, ring[j]) for a, j in inv]))
+    out = {}
+    for name, d in sh.items():
+        dd = {}
+        for i, w, mix in near:
+            v = [0.0, 0.0, 0.0]
+            for a, k in mix:
+                x = d.get(k)
+                if x:
+                    for c in range(3):
+                        v[c] += a * x[c]
+            if any(v):
+                dd[i] = tuple(w * c for c in v)
+        if dd:
+            out[name] = dd
+    return out
+
+
 def add_shapes(mesh, verts, faces, parts, face_doc, joints_doc, core, shapes_core, report,
-               sabotage_mirror=None, shapes_from=None):
+               sabotage_mirror=None, shapes_from=None, neck_carry_mm=0.0):
     """The ARKit 52 as shape keys on the mesh. verts, faces, parts: the head OBJ's (Marv's
     frame, doubles) followed by the tongue's; the jaw's weights are read from the mesh
     (weight_face), through INDEX_ATTR. Also measures H081 (2)-(5) on the keys as stored.
     shapes_from (H098): {ARKit name: {head vertex: (dx, dy, dz)}} (tools/ict_head.py --shapes,
     ICT's expressions carried through the fit); every name it has replaces the made one, and
-    a head vertex the seam's relaxation moved still takes its index."""
+    a head vertex the seam's relaxation moved still takes its index. neck_carry_mm (H099/H100):
+    the head's neck opening moves with ICT's expressions (its throat); every vertex off the
+    head within this distance of the opening takes the move of its nearest opening vertices
+    (inverse-distance, 3), scaled by a smoothstep falling to 0 at the distance: the body's
+    side of the seam goes with it."""
     parsed = core.parse_joints(joints_doc)
     m, s = parsed["matrix"], parsed["scale"]
 
@@ -843,12 +916,22 @@ def add_shapes(mesh, verts, faces, parts, face_doc, joints_doc, core, shapes_cor
         report.setdefault("face_shapes", {})["made_not_carried"] = ["tongueOut"]
     mmap = shapes_core.mirror_map(verts)
     mirror = shapes_core.mirror_error(sh, mmap)
+    carry = neck_carry(me, to_mesh, faces, sh, to_marv, neck_carry_mm) if neck_carry_mm > 0.0 else {}
+    if neck_carry_mm > 0.0:
+        report.setdefault("face_shapes", {})["neck_carry"] = {
+            "mm": neck_carry_mm, "vertices": len({i for d in carry.values() for i in d}),
+            "max_mm": round(max((math.sqrt(sum(x * x for x in v)) for d in carry.values() for v in d.values()),
+                                default=0.0), 3)}
 
     basis = mesh.shape_key_add(name="Basis", from_mix=False)
     for name in shapes_core.ARKIT_52:
         key = mesh.shape_key_add(name=name, from_mix=False)
         for k, d in sh[name].items():
             i = to_mesh[k]
+            dv = core._transform(m, s, d)
+            co = basis.data[i].co
+            key.data[i].co = (co[0] + dv[0], co[1] + dv[1], co[2] + dv[2])
+        for i, d in carry.get(name, {}).items():
             dv = core._transform(m, s, d)
             co = basis.data[i].co
             key.data[i].co = (co[0] + dv[0], co[1] + dv[1], co[2] + dv[2])
