@@ -42,8 +42,12 @@ def main(argv=None):
                     help="leave the face between the landmarks as the spline left it (Marv lab H086's control)")
     ap.add_argument("--levels", type=int, default=None,
                     help="Catmull-Clark passes over the cage (default face_core.FACE_LEVELS; 1 is Marv lab H088's control)")
+    ap.add_argument("--arcs-whole-lower-face", action="store_true",
+                    help="the arcs' back-off over the whole lower face, as H088 (Marv lab H089's control)")
     ap.add_argument("--swap", nargs=2, metavar=("A", "B"))
     a = ap.parse_args(argv)
+    if a.arcs_whole_lower_face:
+        face_core.ARC_BAND = False
     try:
         with open(a.face, encoding="utf-8") as fh:
             face = json.load(fh)

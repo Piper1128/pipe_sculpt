@@ -1149,7 +1149,8 @@ def build_head(face, *, fit=True, anchors=True, widen=True, swap_targets=None, n
                 held.add(m.tags["edge_point"][(min(a, b), max(a, b))])
         step("reference", lambda: out_ref.update(r=face_ref_core.apply_reference(
             m, face, tgt, thin_plate=thin_plate, loop_now=_loop_now, side_of=_side_of,
-            held_landmarks=sorted(held), brow_y=y_start, accept=accept_arcs)))
+            held_landmarks=sorted(held), brow_y=y_start, accept=accept_arcs,
+            arc_planes=_arc_planes(tgt, face) if ARC_BAND else None)))
         ref_report = out_ref["r"]
     ext1 = extents_above(m, centre, y_start)
     lm = landmark_points(m)
@@ -1220,6 +1221,17 @@ def build_head(face, *, fit=True, anchors=True, widen=True, swap_targets=None, n
             "flipped_faces_head_kept": flipped(before, face_normals(m)[:len(before)]),
         })
     return m, report
+
+
+ARC_BAND = True            # H089: the arcs' back-off only near their planes (False: H088's whole lower face)
+
+
+def _arc_planes(tgt, face):
+    """(13)'s and (14)'s section planes, as chin_arc and submandibular_arc cut them."""
+    out = [(tgt["tragion_left"], tgt["tragion_right"], tgt["menton"])]
+    if "neck" in face:
+        out.append((tgt["tragion_left"], tgt["tragion_right"], face["neck"]["throat"]))
+    return out
 
 
 REF_CHIN_ARC_TOL = 0.025   # assumed: inside H071's 3 % for (13), with a margin

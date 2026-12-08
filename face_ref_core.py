@@ -39,6 +39,7 @@ FACE_FADE_RINGS = 20     # assumed: the reference's rings (about 2-3 mm each) ov
 NECK_FADE_RINGS = 4      # assumed: Marv's rings from the neck opening over which the weight rises
 BROW_FADE_MM = 15.0      # assumed: below brow_y the weight rises to 1 over this height
 JAW_RAMP_MM = 30.0       # assumed: the lower face's alpha fades in over this height under the zygia
+ARC_BAND_MM = 15.0       # assumed: how far from an arc's plane the back-off reaches (H089)
 ALPHA_STEPS = 8          # bisection steps for the lower face's alpha
 RELAX_ROUNDS = 24        # assumed: rounds of relax-and-lay on the fully laid vertices (6 left 6 pairs through each other at the male's nose base, H087)
 RELAX_KEEP_RINGS = 1     # assumed: rings next to the eye holes and the lip line that are not relaxed
@@ -477,7 +478,7 @@ def warp_reference(ref, targets, thin_plate):
 
 
 def apply_reference(m, face, targets, *, thin_plate, loop_now, side_of, ref=None,
-                    held_landmarks=(), brow_y=None, accept=None):
+                    held_landmarks=(), brow_y=None, accept=None, arc_planes=None):
     """Steps 1-3 of the module docstring on a built head m (before the lids and the neck's
     run down). thin_plate, loop_now and side_of are face_core's (passed in: face_core
     imports this module). held_landmarks: vertex ids the step must not move (Marv's
@@ -488,6 +489,9 @@ def apply_reference(m, face, targets, *, thin_plate, loop_now, side_of, ref=None
     head (build_head: the arcs (13) and (14)). When the full lay fails it, the lower face
     (under the zygia, reached JAW_RAMP_MM under them) follows the reference only by the
     largest fraction alpha that accept takes (bisection): the measures win over the
+    reference. arc_planes: the arcs' section planes, each three points (H089); given, the
+    back-off reaches only the skin within ARC_BAND_MM of a plane, in front of the tragia
+    and under the zygia, and the cheeks and the chin between the planes keep the
     reference. Returns the report."""
     ref = ref or load_reference()
     R = warp_reference(ref, targets, thin_plate)
@@ -645,11 +649,30 @@ def apply_reference(m, face, targets, *, thin_plate, loop_now, side_of, ref=None
     sym_first = []
     damp = {}
 
+    planes = []
+    for a, b, c in (arc_planes or ()):
+        u = [b[k] - a[k] for k in range(3)]
+        v = [c[k] - a[k] for k in range(3)]
+        nrm_ = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]
+        ln = math.sqrt(sum(x * x for x in nrm_))
+        planes.append((a, [x / ln for x in nrm_]))
+    zt = (targets["tragion_left"][2] + targets["tragion_right"][2]) / 2
+
+    def back_off_share(p):
+        below = min(1.0, max(0.0, (yz - p[1]) / JAW_RAMP_MM))
+        if not planes:
+            return below
+        if p[2] <= zt:
+            return 0.0
+        near = max(max(0.0, 1.0 - abs(sum((p[k] - a[k]) * n[k] for k in range(3))) / ARC_BAND_MM)
+                   for a, n in planes)
+        return below * near
+
     def lay(alpha):
         new = [list(p) for p in base]
         for i, (q, w, d) in laid.items():
             p = base[i]
-            lf = min(1.0, max(0.0, (yz - p[1]) / JAW_RAMP_MM))
+            lf = back_off_share(p)
             wa = w * (1.0 - (1.0 - alpha) * lf) * damp.get(i, 1.0)
             new[i] = [p[k] + wa * (q[k] - p[k]) for k in range(3)]
         m.verts = new

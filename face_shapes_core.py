@@ -52,6 +52,9 @@ EYE_LOOK_DEG = 15.0
 EYE_WIDE_MM = 3.0
 EYE_SQUINT_MM = 2.0
 EYE_RINGS = 3            # rings out from the rim that follow it, 3/4 .. 1/4 (as the lids, H078)
+EYE_REACH_MM = 7.4       # H089: the skin follows the rim by 1 - d / EYE_REACH_MM (d: to the nearest rim
+                         # vertex); on the one-pass head ring k lies 1.85 k mm out, so this is EYE_RINGS'
+                         # (4 - k) / 4 there, and it stays in millimetres on a finer mesh
 MOUTH_RINGS = 4          # rings out from the lip loop that follow it
 TONGUE_HALF_MM = (6.0, 2.0, 8.5)   # the tongue's half axes x, y, z
 TONGUE_BEHIND_LIPS_MM = 3.0        # its tip this far behind the lips' rearmost point
@@ -311,21 +314,42 @@ class _Face:
         return smoothstep(1.0 - abs(x - c) / half)
 
     def eye_shape(self, s, turn):
-        """turn(p, upper) -> the point moved, for the rim and EYE_RINGS rings out from it;
-        a ring vertex moves (EYE_RINGS+1-k)/(EYE_RINGS+1) of its own turn; all scaled by
-        eye_profile. upper: the vertex lies over the eye's centre."""
+        """turn(p, upper) -> the point moved, for the rim and the skin eye_skin reaches; a
+        vertex moves its share of its own turn (H089: in millimetres from the rim, not
+        rings); all scaled by eye_profile. upper: the vertex lies over the eye's centre."""
         E = self.eye[s]
         allowed = set(self.skin)
-        ring = self.rings(self.rim[s], EYE_RINGS, allowed | set(self.rim[s]))
+        ring = self.eye_skin(s, allowed | set(self.rim[s]))
         out = {}
         for i, k in ring.items():
             p = self.v[i]
-            f = self.eye_profile(s, p[0]) * (EYE_RINGS + 1 - k) / (EYE_RINGS + 1)
+            f = self.eye_profile(s, p[0]) * k
             if f <= 0.0:
                 continue
             q = turn(p, p[1] > E[1], f)
             out[i] = _sub(q, p)
         return out
+
+    def eye_skin(self, s, allowed):
+        """{vertex: share} for the rim (1) and the skin within EYE_REACH_MM of it, reached
+        over allowed vertices: 1 - d / EYE_REACH_MM, d to the nearest rim vertex."""
+        rim = self.rim[s]
+        out = {i: 1.0 for i in rim}
+        front = list(rim)
+        while front:
+            nxt = []
+            for a in front:
+                for b in self.nb[a]:
+                    if b in out or b not in allowed:
+                        continue
+                    d = min(math.dist(self.v[b], self.v[r]) for r in rim)
+                    if d < EYE_REACH_MM:
+                        out[b] = 1.0 - d / EYE_REACH_MM
+                        nxt.append(b)
+                    else:
+                        out[b] = 0.0
+            front = nxt
+        return {i: f for i, f in out.items() if f > 0.0}
 
     def rim_middle(self, s, upper):
         E = self.eye[s]
@@ -392,7 +416,7 @@ class _Face:
         down from the upper to the lower edge (am = al + (au - al) / 3, H081, taken at the
         upper edge's vertices and linear between them), so both edges meet along their
         whole length; the corners, where the edges meet
-        already, do not move. Rings out from the rim take (EYE_RINGS+1-k)/(EYE_RINGS+1) of
+        already, do not move. The skin out from the rim takes its eye_skin share (H089) of
         the turn at their x (H087: before, one turn from the rim middles was scaled by
         eye_profile, and the middles, off the eye's centre x, stopped 1-2.5 mm apart)."""
         E = self.eye[s]
@@ -407,7 +431,7 @@ class _Face:
         ma = [self._along_x(lx, la, x) + (a - self._along_x(lx, la, x)) / 3.0 for x, a in zip(ux, ua)]
         upper_rim, lower_rim = set(up) - set(lo), set(lo) - set(up)
         allowed = set(self.skin) | set(self.rim[s])
-        ring = self.rings(self.rim[s], EYE_RINGS, allowed)
+        ring = self.eye_skin(s, allowed)
         out = {}
         for i, k in ring.items():
             p = self.v[i]
@@ -419,7 +443,7 @@ class _Face:
                 is_up = False
             else:
                 is_up = ang(p) > (au + al) / 2.0
-            f = (EYE_RINGS + 1 - k) / (EYE_RINGS + 1)
+            f = k
             # rotate_x's positive angle turns +z toward +y: the angle atan2(dy, dz) grows by it
             turn = ((am - au) if is_up else (am - al)) * f
             if turn == 0.0:
