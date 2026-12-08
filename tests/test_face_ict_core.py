@@ -120,3 +120,37 @@ def test_neck_cut_only_keeps_the_opening_on_the_plane(face, ref):
     assert rep["mesh"]["borders"] == 3 and rep["inconsistent_edges"] == 0
     v2, f2, rep2 = fi.build(face, ref=ref, neck=True)
     assert rep2["neck"]["opening_max_move_mm"] > 1.0
+
+
+def test_ict_names_become_arkits_with_the_subjects_left_and_the_halves_summed():
+    """H098: ICT's 53 -> ARKit's 51 (52 less tongueOut): X_L -> XLeft, browInnerUp and
+    cheekPuff summed from their halves. Control: the same map with L and R swapped puts
+    eyeBlink_L's move on eyeBlinkRight."""
+    deltas = {n: {0: (0.0, 0.0, 1.0)} for n in fi.ICT_EXPRESSIONS}
+    deltas["eyeBlink_L"] = {7: (1.0, 0.0, 0.0)}
+    deltas["browInnerUp_L"] = {3: (0.0, 1.0, 0.0)}
+    deltas["browInnerUp_R"] = {3: (0.0, 2.0, 0.0), 4: (0.0, 1.0, 0.0)}
+    out = fi.arkit_from_ict(deltas)
+    assert len(fi.ICT_EXPRESSIONS) == 53 and len(out) == 51 and "tongueOut" not in out
+    assert all(n.endswith(("Left", "Right")) or "_" not in n for n in out)
+    assert out["eyeBlinkLeft"] == {7: (1.0, 0.0, 0.0)}
+    assert out["browInnerUp"] == {3: (0.0, 3.0, 0.0), 4: (0.0, 1.0, 0.0)}
+    swapped = fi.arkit_from_ict({n.replace("_L", "_X").replace("_R", "_L").replace("_X", "_R"): d
+                                 for n, d in deltas.items()})
+    assert swapped["eyeBlinkLeft"] != out["eyeBlinkLeft"]
+
+
+def test_clip_carries_an_expression_with_the_cut():
+    """H098: an expression aligned with the verts (here the verts moved by a constant) comes
+    out of the cut still aligned: a snapped vertex keeps its offset, a new one sits at its
+    edge's fraction (seen red: without the new vertices' carry, and without the snap's)."""
+    verts, faces = _tube(0.5)
+    off = (1.0, 2.0, 3.0)
+    c = [[p[k] + off[k] for k in range(3)] for p in verts]
+    v, f, loops = fi.clip_below(verts, faces, (0.0, 0.0, 0.0), (0.0, 0.0, 1.0), range(len(faces)),
+                                snap=0.0, carry=[c])
+    assert len(c) == len(v) > len(verts)
+    assert all(math.dist([v[i][k] + off[k] for k in range(3)], c[i]) < 1e-9 for i in range(len(v)))
+    c2 = [[p[k] + off[k] for k in range(3)] for p in verts]
+    v2, _, _ = fi.clip_below(verts, faces, (0.0, 0.0, 0.0), (0.0, 0.0, 1.0), range(len(faces)), carry=[c2])
+    assert all(math.dist([v2[i][k] + off[k] for k in range(3)], c2[i]) < 1e-9 for i in range(len(v2)))

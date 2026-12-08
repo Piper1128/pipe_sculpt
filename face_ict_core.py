@@ -47,6 +47,37 @@ HEAD_POLYS = 11144         # and its polygons: Marv's measures are taken on thes
 REF_OBJ = "face_head_mouth.obj"
 
 
+# H098: ICT-FaceKit's 53 expressions (FaceXModel/<name>.obj, MIT) named as ARKit's but with
+# _L/_R; browInnerUp and cheekPuff split in two (ICT's readme). ARKit's tongueOut has none.
+_PAIRED = ("browDown", "browInnerUp", "browOuterUp", "cheekPuff", "cheekSquint", "eyeBlink",
+           "eyeLookDown", "eyeLookIn", "eyeLookOut", "eyeLookUp", "eyeSquint", "eyeWide",
+           "mouthDimple", "mouthFrown", "mouthLowerDown", "mouthPress", "mouthSmile",
+           "mouthStretch", "mouthUpperUp", "noseSneer")
+_SINGLE = ("jawForward", "jawLeft", "jawRight", "jawOpen", "mouthClose", "mouthFunnel",
+           "mouthLeft", "mouthRight", "mouthPucker", "mouthRollLower", "mouthRollUpper",
+           "mouthShrugLower", "mouthShrugUpper")
+ICT_EXPRESSIONS = tuple(f"{n}_{s}" for n in _PAIRED for s in "LR") + _SINGLE
+ICT_WHOLE = ("browInnerUp", "cheekPuff")   # ARKit's one shape = ICT's _L + _R
+
+
+def arkit_from_ict(deltas):
+    """{ICT name: {vertex: (dx, dy, dz)}} -> {ARKit name: ...}: X_L -> XLeft (the subject's
+    left, as both name it), X_R -> XRight, ICT_WHOLE's halves summed. tongueOut is not made."""
+    out = {}
+    for name, d in deltas.items():
+        base, _, side = name.rpartition("_")
+        if base in ICT_WHOLE:
+            acc = out.setdefault(base, {})
+            for v, x in d.items():
+                y = acc.get(v, (0.0, 0.0, 0.0))
+                acc[v] = tuple(y[k] + x[k] for k in range(3))
+        elif side in ("L", "R") and base in _PAIRED:
+            out[base + ("Left" if side == "L" else "Right")] = dict(d)
+        else:
+            out[name] = dict(d)
+    return out
+
+
 def _pick(V, pred, key):
     return max((i for i, p in enumerate(V[:HEAD_VERTS]) if pred(p)), key=lambda i: key(V[i]))
 
@@ -126,29 +157,39 @@ def _balls(face):
             for h, n in (("eye_hole_left", "LeftEye"), ("eye_hole_right", "RightEye")) if n in j}
 
 
-def scale_ears(V, ids, face):
-    """ICT's ears scaled whole, before the spline, to Marv's ear length (top to bottom;
-    ICT's is 50.6 mm, Marv's male 64.2: pulled by the top alone they came out pointed, H091
-    development). About each ear's root on the skull side (x SKULL_SIDE_AT_EAR, the ear's
-    mid height and depth); returns (positions, {side: factor})."""
+def ear_map(V, ids, face):
+    """scale_ears' move as a function of a point, its factors read from V (the neutral):
+    (p -> p', {side: factor}). H098 moves ICT's expressions by the same map."""
     t = fc.face_targets(face)
-    out = [list(p) for p in V]
-    fac = {}
+    fac, parts = {}, []
     for side, s in (("right", 1.0), ("left", -1.0)):
         top, bot = V[ids["ear_top_" + side]], V[ids["ear_bottom_" + side]]
         k = (t["ear_top_" + side][1] - t["ear_bottom_" + side][1]) / (top[1] - bot[1])
         fac[side] = k
         root = [s * SKULL_SIDE_AT_EAR, (top[1] + bot[1]) / 2, (top[2] + bot[2]) / 2]
         centre = [(top[0] + bot[0] + V[ids["ear_rim_" + side]][0]) / 3, root[1], root[2]]
-        for i, p in enumerate(V):
+        parts.append((s, k, root, centre))
+
+    def move(p):
+        for s, k, root, centre in parts:
             if s * p[0] <= 0:
                 continue
             d = math.dist(p, centre)
             w = min(1.0, max(0.0, (EAR_OUTER_MM - d) / (EAR_OUTER_MM - EAR_INNER_MM)))
             if w > 0.0:
                 kk = 1.0 + w * (k - 1.0)
-                out[i] = [root[j] + kk * (p[j] - root[j]) for j in range(3)]
-    return out, fac
+                return [root[j] + kk * (p[j] - root[j]) for j in range(3)]
+        return list(p)
+    return move, fac
+
+
+def scale_ears(V, ids, face):
+    """ICT's ears scaled whole, before the spline, to Marv's ear length (top to bottom;
+    ICT's is 50.6 mm, Marv's male 64.2: pulled by the top alone they came out pointed, H091
+    development). About each ear's root on the skull side (x SKULL_SIDE_AT_EAR, the ear's
+    mid height and depth); returns (positions, {side: factor})."""
+    move, fac = ear_map(V, ids, face)
+    return [move(p) for p in V], fac
 
 
 NECK_FADE_RINGS = 4        # assumed: the opening's move onto Marv's junction ring fades over these rings
@@ -157,21 +198,26 @@ CLIP_SNAP_MM = 1.0          # assumed (H092): a kept vertex this close over the 
                             # folded at jawOpen); ICT 1598, Marv's throat, lies on the plane
 
 
-def clip_below(verts, faces, p0, n, which, snap=CLIP_SNAP_MM):
+def clip_below(verts, faces, p0, n, which, snap=CLIP_SNAP_MM, carry=None):
     """Faces `which` cut by the plane through p0 with normal n: what lies below goes, a face
     across it keeps its part above with new vertices on its edges (one per edge, shared).
     A vertex of a face in `which` within snap over the plane (or on it) is moved onto it and
     is the cut itself: no edge from it gets a new vertex, and no sliver is left
     between it and the cut. Faces of more than four
     corners are fanned into triangles. Returns (verts, faces, the opening as loops of
-    vertices on the plane, each walked opposite to the kept faces)."""
+    vertices on the plane, each walked opposite to the kept faces). carry (H098): lists of
+    positions aligned with verts (expressions); a snapped vertex keeps its offset, a new one
+    is placed at its edge's same fraction; extended in place."""
     d = [sum(n[k] * (q[k] - p0[k]) for k in range(3)) for q in verts]
     verts = [list(q) for q in verts]
     nn = math.sqrt(sum(x * x for x in n))
     which = set(which)
     for v in {v for fi in which for v in faces[fi]}:
         if 0.0 < d[v] <= snap * nn or abs(d[v]) <= 1e-9 * nn:
-            verts[v] = [verts[v][k] - d[v] * n[k] / (nn * nn) for k in range(3)]
+            sh = [- d[v] * n[k] / (nn * nn) for k in range(3)]
+            verts[v] = [verts[v][k] + sh[k] for k in range(3)]
+            for c in carry or ():
+                c[v] = [c[v][k] + sh[k] for k in range(3)]
             d[v] = 0.0
     cut_v = {}
     out = []
@@ -181,6 +227,8 @@ def clip_below(verts, faces, p0, n, which, snap=CLIP_SNAP_MM):
         if key not in cut_v:
             t = d[a] / (d[a] - d[b])
             verts.append([verts[a][k] + t * (verts[b][k] - verts[a][k]) for k in range(3)])
+            for c in carry or ():
+                c.append([c[a][k] + t * (c[b][k] - c[a][k]) for k in range(3)])
             cut_v[key] = len(verts) - 1
         return cut_v[key]
 
@@ -233,7 +281,7 @@ def clip_below(verts, faces, p0, n, which, snap=CLIP_SNAP_MM):
     return verts, out, loops
 
 
-def neck_opening(m, face, head_polys, snap=None, onto_frustum=True, offset_mm=0.0):
+def neck_opening(m, face, head_polys, snap=None, onto_frustum=True, offset_mm=0.0, carry=None):
     """The head's neck cut by Marv's junction plane (through throat and nape, holding the x
     axis: face_core.junction_point), its opening moved onto Marv's junction ring at each
     vertex's own angle, the move faded over NECK_FADE_RINGS rings, and the neck run down
@@ -251,15 +299,21 @@ def neck_opening(m, face, head_polys, snap=None, onto_frustum=True, offset_mm=0.
         # this opening and the body's neck cut at the junction plane itself
         ln = math.sqrt(sum(x * x for x in n))
         T = [T[k] + offset_mm * n[k] / ln for k in range(3)]
-    verts, faces, loops = clip_below(m.verts, m.faces, T, n, range(head_polys), snap=snap)
+    if carry and onto_frustum:
+        raise ValueError("expressions are carried only without the frustum's neck (H098)")
+    carry = [[list(p) for p in c] for c in carry] if carry else None
+    verts, faces, loops = clip_below(m.verts, m.faces, T, n, range(head_polys), snap=snap, carry=carry)
     if len(loops) != 1:
         raise ValueError("the junction plane cuts the head in %d loops" % len(loops))
     loop = loops[0]
     mm = fc.Mesh(verts, faces)
     mm.tags = {k: list(v) for k, v in m.tags.items()}
     mm.tags["neck_opening"] = loop
-    mm.compact()
+    remap = mm.compact()
     loop = mm.tags["neck_opening"]
+    if carry is not None:
+        back = sorted(remap, key=remap.get)
+        mm.carried = [[c[o] for o in back] for c in carry]
     if not onto_frustum:
         # H094: the opening as the junction plane cuts ICT's neck, for a body whose own neck
         # meets it there (MakeHuman's, H093); no move onto Marv's frustum, no neck run down it
@@ -292,11 +346,15 @@ def junction_point(neck, p):
 
 
 def build(face, ref=None, pairs=True, eyes=True, cranium=True, ears=True, neck=False,
-          clip_snap=None, neck_onto_frustum=True, neck_offset_mm=0.0):
+          clip_snap=None, neck_onto_frustum=True, neck_offset_mm=0.0, carry=None):
     """(verts, faces, report). pairs=False keeps H086's seven alone, eyes=False leaves the
-    eye rims where the spline puts them, cranium=False skips the scale (the controls)."""
+    eye rims where the spline puts them, cranium=False skips the scale (the controls).
+    carry (H098): {name: positions aligned with the reference's (an expression of ICT's)},
+    moved by the same ears, spline, cranium and neck cut; the report's "carried" holds
+    them aligned with the returned verts."""
     ref = ref or fr.load_reference(obj=REF_OBJ)
     ids = picks(ref)
+    ear_move, _ = ear_map(ref["verts"], ids, face) if ears else (None, {})
     V, ear_k = scale_ears(ref["verts"], ids, face) if ears else (ref["verts"], {})
     tg = targets(face, {**ref, "verts": V}, ids)
     src = [ref["landmarks"][k] for k in fr.REF_NAMES]
@@ -371,6 +429,10 @@ def build(face, ref=None, pairs=True, eyes=True, cranium=True, ears=True, neck=F
                 hi = mid_k
         scale = (lo + hi) / 2
     m.verts = [squeeze(p, scale) for p in base]
+    names_c = sorted(carry) if carry else []
+    # only where the expression moves ICT's vertex; elsewhere it is the head's own
+    carried = [[squeeze(f(ear_move(p) if ear_move else p), scale) if p != ref["verts"][i] else list(m.verts[i])
+                for i, p in enumerate(carry[nm])] for nm in names_c]
     lm = {k: t[k] for k in ("tragion_left", "tragion_right", "menton")}
     landmark_err = {k: math.dist(squeeze(f(V[ids[k]] if k in ids else ref["landmarks"][k]), scale), tg[k]) for k in names}
     eye_inside = {}
@@ -401,10 +463,14 @@ def build(face, ref=None, pairs=True, eyes=True, cranium=True, ears=True, neck=F
         m.tags.update({"lip_line": list(rl2["lip_line"]), "eye_hole_left": list(rl2["eye_hole_left"]),
                        "eye_hole_right": list(rl2["eye_hole_right"])})
         m, report["neck"] = neck_opening(m, face, HEAD_POLYS, snap=clip_snap, onto_frustum=neck_onto_frustum,
-                                         offset_mm=neck_offset_mm)
+                                         offset_mm=neck_offset_mm, carry=carried or None)
+        if carried:
+            carried = m.carried
         # face_core.write_obj's tags, which tools/marv_face.py reads (lips, eye holes)
         report["tags"] = {k: m.tags[k] for k in ("lip_line", "eye_hole_left", "eye_hole_right")}
         report["mesh"] = fc.topology(m)
         report["inconsistent_edges"] = fc.inconsistent_edges(m)
+    if names_c:
+        report["carried"] = dict(zip(names_c, carried))
     return m.verts, m.faces, report
 
