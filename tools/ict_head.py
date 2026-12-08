@@ -59,6 +59,9 @@ def main(argv=None):
                     help="mm; kept vertices this close over the cut go onto it (H092; 0 is the control)")
     ap.add_argument("--expressions", default=None,
                     help="H098: a directory of ICT-FaceKit's FaceXModel/<name>.obj, carried through the fit")
+    ap.add_argument("--expr-neck-fade", type=int, default=None,
+                    help="H099: rings over which the expressions' moves fade to 0 at the neck opening "
+                         "(default face_ict_core.EXPR_NECK_FADE_RINGS with --neck; 0: none, the control)")
     ap.add_argument("--shapes", default=None, help="H098: write ARKit's shapes (less tongueOut) here, JSON")
     a = ap.parse_args(argv)
     try:
@@ -81,6 +84,16 @@ def main(argv=None):
             deltas = {nm: {i: tuple(q[k] - p[k] for k in range(3)) for i, (p, q) in enumerate(zip(verts, c))
                            if max(abs(q[k] - p[k]) for k in range(3)) > SHAPE_EPS_MM}
                       for nm, c in carried.items()}
+            fade = a.expr_neck_fade
+            if fade is None:
+                fade = face_ict_core.EXPR_NECK_FADE_RINGS if "neck_opening" in rep else 0
+            if fade:
+                if "neck_opening" not in rep:
+                    raise ValueError("--expr-neck-fade needs --neck")
+                deltas = face_ict_core.fade_at_opening(len(verts), faces, rep["neck_opening"], deltas,
+                                                       rings=fade)
+                deltas = {nm: {i: v for i, v in d.items() if max(abs(x) for x in v) > SHAPE_EPS_MM}
+                          for nm, d in deltas.items()}
             sh = face_ict_core.arkit_from_ict(deltas)
             rep["shapes"] = {nm: len(d) for nm, d in sorted(sh.items())}
             if a.shapes:
