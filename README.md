@@ -417,8 +417,18 @@ H094 (development, no hypothesis yet): `ict_head.py --neck --neck-cut-only [--ne
 cuts ICT's head at the junction plane without Marv's frustum, `mh_body.py --neck-head --face`
 fits MakeHuman's neck section in that plane onto ICT's (52.6 -> 0.4 mm), and
 `marv_to_unity --face-at-junction [--face-head-offset] [--face-match-ring]` sews them; the
-report's `bridge_max_bend_deg` measures the seam (H092's: 10.5 deg). Open: the seam bends
-35-127 deg at the throat in every variant tried (notes in Marv's project files).
+report's `bridge_max_bend_deg` measures the seam (H092's: 10.5 deg). Marv lab H094 refuted
+on the female's seam: `--face-seam-rings 4` relaxes the corner to 21.4 deg against ICT's own
+13.5 at the throat (male 20.1 / 21.5); errata 0016: that measure missed folds in the relaxed
+rings, now reported as `seam_region_max_bend_deg` / `seam_region_folds_30`.
+`--face-seam-falloff` fades the relaxation with depth (18.8 / 17.1 deg); the seam is open
+(the owner: »Gå videre, sømmen senere«).
+H095 (supported): `mh_body_core.bones()` gives each finger three phalanges, carried onto
+Marv's finger joints (the tip past his Distal by MakeHuman's ratio, assumed);
+`mh_body.py` reports `finger_joint_error_mm` (`--no-finger-bones` is the control, 25.6 mm).
+`marv_to_unity --hand-groups BODY.obj --hand-groups-by-tags` weights the hand from the body
+OBJ's own bone groups: 0 vertices over 0.1 on another finger, a curled finger moves the
+others at most 0.002 mm. Seen in a fist: the palm's skin at the knuckles stands out.
 Nose, mouth and eye depth and every blendshape's size have no ANSUR II dimension; they are assumed.
 
 Marv's example files (`joints-male.json`, `joints-female.json`, marv 703fd3f; up +Y,
