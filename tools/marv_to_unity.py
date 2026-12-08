@@ -83,6 +83,8 @@ def _args():
     p.add_argument("--face-match-ring", action="store_true")  # H094: the body's ring split to the head's count
     p.add_argument("--face-seam-rings", type=int, default=0)  # H094: rings either side of the seam relaxed
     p.add_argument("--face-seam-iterations", type=int, default=10)
+    p.add_argument("--face-seam-falloff", action="store_true")  # H095: relaxation fades with the ring's depth
+    p.add_argument("--face-seam-head-rings", type=int, default=None)  # H095: rings into the head relaxed (default: as --face-seam-rings)
     p.add_argument("--face-fixed-cut", action="store_true")    # H075's control only
     # The face bones (marv.face/1 'joints': Jaw, LeftEye, RightEye; Marv lab H077): the
     # jaw weighted under the plane through the jaw joints and the mouth's corners, an
@@ -257,7 +259,9 @@ def _run(args, report):
                                 head_offset_mm=args.face_head_offset,
                                 match_ring=args.face_match_ring,
                                 seam_rings=args.face_seam_rings,
-                                seam_iterations=args.face_seam_iterations)
+                                seam_iterations=args.face_seam_iterations,
+                                seam_head_rings=args.face_seam_head_rings,
+                                seam_falloff=args.face_seam_falloff)
             if "joints" in face_doc:
                 rigging = sys.modules[f"{_ADDON_NAME}.rigging"]
                 marv_face.add_face_bones(mesh, face_doc, doc, core, rigging.META_PROP, report)

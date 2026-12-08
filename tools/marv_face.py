@@ -82,7 +82,7 @@ def find_cut(points, neck, end_y, band_mm):
 
 def join_face(context, body, verts, faces, neck, end_y, joints_doc, core, band_mm, report,
               at_junction=False, fixed_cut=False, parts=None, head_offset_mm=0.0, match_ring=False,
-              seam_rings=0, seam_iterations=10):
+              seam_rings=0, seam_iterations=10, seam_head_rings=None, seam_falloff=False):
     """Replace the body's head by the head (verts, faces in Blender's frame), whose own
     neck ends in a level ring at end_y (Marv mm). The body is cut at find_cut's level, at
     least band_mm under it (fixed_cut: exactly band_mm, H074's cut, the control of H075).
@@ -226,11 +226,31 @@ def join_face(context, body, verts, faces, neck, end_y, joints_doc, core, band_m
             nxt = {w for v in layers[-1] for e in v.link_edges for w in e.verts} - seen
             seen |= nxt
             layers.append(nxt)
-        free = [v for v in seen if v not in layers[-1]]
+        # H095: seam_head_rings caps how far into the head the relaxation reaches (None: as
+        # far as the body); the head's vertices beyond it are held like the outermost ring
+        hr = seam_rings if seam_head_rings is None else seam_head_rings
+        depth = {v: i for i, layer in enumerate(layers) for v in layer}
+        free = [v for v in seen if v not in layers[-1] and (v[lay0] != 1 or depth[v] < hr)]
+        # H095: with seam_falloff the factor falls linearly with the ring's depth (0.5 at the
+        # bridge, 0 at the held ring), so the held ring is not a crease
+        groups = ([[v for v in free if depth[v] == k] for k in range(len(layers))] if seam_falloff
+                  else [free])
         for _ in range(seam_iterations):
-            bmesh.ops.smooth_vert(bm, verts=free, factor=0.5, use_axis_x=True, use_axis_y=True,
-                                  use_axis_z=True)
+            for k, g in enumerate(groups):
+                fac = 0.5 * (1.0 - k / (len(layers) - 1)) if seam_falloff else 0.5
+                if g and fac > 0:
+                    bmesh.ops.smooth_vert(bm, verts=g, factor=fac, use_axis_x=True, use_axis_y=True,
+                                          use_axis_z=True)
         bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    # H095: the bend over every edge with a face touching a moved vertex (the bridge's
+    # measure alone missed folds in the relaxed rings)
+    region_bend = []
+    if seam_rings > 0:
+        moved = set(free)
+        for e in bm.edges:
+            fs = e.link_faces
+            if len(fs) == 2 and any(v in moved for f in fs for v in f.verts):
+                region_bend.append(math.degrees(fs[0].normal.angle(fs[1].normal, 0.0)))
     bm.to_mesh(body.data)
     borders = sum(1 for e in bm.edges if e.is_boundary)
     # The bridge: faces with a vertex of the head and one of the body. On a neck its faces
@@ -267,7 +287,10 @@ def join_face(context, body, verts, faces, neck, end_y, joints_doc, core, band_m
                       "bridge_max_bend_deg": max(bend) if bend else None,
                       "bridge_bend_p95_deg": sorted(bend)[int(0.95 * (len(bend) - 1))] if bend else None,
                       "bridge_bend_median_deg": sorted(bend)[len(bend) // 2] if bend else None,
-                      "bridge_bend_worst": sorted(bend_at, key=lambda x: -x[0])[:8]}
+                      "bridge_bend_worst": sorted(bend_at, key=lambda x: -x[0])[:8],
+                      "seam_region_edges": len(region_bend),
+                      "seam_region_max_bend_deg": max(region_bend) if region_bend else None,
+                      "seam_region_folds_30": sum(1 for b in region_bend if b >= 30.0)}
 
 
 # --------------------------------------------------------------- the jaw and the eyes (H077)
