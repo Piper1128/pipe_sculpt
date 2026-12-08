@@ -119,6 +119,32 @@ def hand_weights(weights, region, tags, neighbours, passes=3, factor=0.5, hold_f
     return out
 
 
+def hand_islands(region, tags, neighbours):
+    """H097: the region taken from the tags, less what is not joined to its hand: per side
+    the largest connected piece of region vertices; a piece elsewhere (a thigh's faces
+    nearer the hanging thumb than the thigh's own bone) is dropped. Returns (kept, dropped)."""
+    left = set(region)
+    pieces = []
+    while left:
+        v0 = left.pop()
+        piece, todo = [v0], [v0]
+        while todo:
+            v = todo.pop()
+            for u in neighbours[v]:
+                if u in left:
+                    left.discard(u)
+                    piece.append(u)
+                    todo.append(u)
+        pieces.append(piece)
+    best = {}
+    for p in pieces:
+        side = collections.Counter(tags[v][-2:] for v in p).most_common(1)[0][0]
+        if len(p) > len(best.get(side, [])):
+            best[side] = p
+    kept = sorted(v for p in best.values() for v in p)
+    return kept, sorted(set(region) - set(kept))
+
+
 def _smooth(x):
     x = min(1.0, max(0.0, x))
     return x * x * (3.0 - 2.0 * x)
@@ -349,7 +375,7 @@ def join_hands(context, body, hands, cut_z, band, hand_faces, report):
 
 
 def weight_hands(mesh, group_texts, doc, core, report, passes=3, factor=0.5, by_tags=False,
-                 hold_fingers=False, joint_band_mm=0.0):
+                 hold_fingers=False, joint_band_mm=0.0, islands=False):
     """Replace Heat's weights on the hand's own vertices with Marv's bone tags.
 
     group_texts: Marv OBJs with bone groups (`exterior ... fingers` meshed around each
@@ -381,6 +407,16 @@ def weight_hands(mesh, group_texts, doc, core, report, passes=3, factor=0.5, by_
         hands = {core.UNITY_TO_PIPESCULPT.get(f"{S}Hand") for S in ("Left", "Right")}
         region = [i for i in range(len(me.vertices))
                   if (lambda t: finger_of(t) or t in hands)(names[kd.find(me.vertices[i].co)[1]])]
+        if islands:
+            nb0 = [[] for _ in me.vertices]
+            for e in me.edges:
+                a, b = e.vertices
+                nb0[a].append(b)
+                nb0[b].append(a)
+            tg = {i: names[kd.find(me.vertices[i].co)[1]] for i in region}
+            region, dropped = hand_islands(region, tg, nb0)
+            report.setdefault("notes", []).append(f"hand_islands dropped {len(dropped)}")
+            report["hand_islands_dropped"] = len(dropped)
     else:
         mark = me.attributes.get(HAND_ATTR)
         if mark is None:

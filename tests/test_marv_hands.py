@@ -147,3 +147,13 @@ def test_joint_band_blends_across_the_knuckle_by_position():
     assert w[3]["index_01.L"] < 0.5
     assert w[4] == {"index_03.L": 1.0}
     assert not any(k.startswith("middle") for x in w.values() for k in x)
+
+
+def test_hand_islands_keep_each_sides_largest_piece():
+    # H097: a chain 0-1-2-3 (the left hand), 4-5 apart (a thigh's faces tagged thumb), 6-7 right
+    nb = [[1], [0, 2], [1, 3], [2], [5], [4], [7], [6]]
+    tags = {0: "hand.L", 1: "index_01.L", 2: "index_02.L", 3: "index_03.L", 4: "thumb_03.L",
+            5: "thumb_03.L", 6: "hand.R", 7: "thumb_01.R"}
+    kept, dropped = mh.hand_islands(range(8), tags, nb)
+    assert kept == [0, 1, 2, 3, 6, 7]
+    assert dropped == [4, 5]
