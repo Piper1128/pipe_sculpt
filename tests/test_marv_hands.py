@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import importlib.util
+
+import pytest
 import os
 import sys
 
@@ -128,3 +130,20 @@ def test_hand_weights_without_passes_are_the_tags():
     out = mh.hand_weights(weights, region, tags, nb, passes=0)
     assert out[3] == {"ring_01.L": 1.0}
     assert out[1] == {"hand.L": 1.0}  # Heat's hand weight without the finger bones
+
+
+def test_joint_band_blends_across_the_knuckle_by_position():
+    # H096: palm hand.L along x to the index's knuckle at x=10, index_01..03 on to x=40
+    bones = {"hand.L": ((0, 0, 0), (10, 0, 0)), "index_01.L": ((10, 0, 0), (20, 0, 0)),
+             "index_02.L": ((20, 0, 0), (30, 0, 0)), "index_03.L": ((30, 0, 0), (40, 0, 0)),
+             "middle_01.L": ((10, 0, 5), (20, 0, 5)), "index_01.R": ((9, 0, 1), (19, 0, 1))}
+    pts = [(10, 0, 0), (15, 0, 0), (2, 0, 0), (9, 0, 0), (35, 0, 0)]
+    tags = {0: "index_01.L", 1: "index_01.L", 2: "hand.L", 3: "hand.L", 4: "index_03.L"}
+    w = mh.joint_band_weights(pts, range(5), tags, bones, 4.0)
+    assert w[0] == pytest.approx({"hand.L": 0.5, "index_01.L": 0.5})   # on the knuckle: half each
+    assert w[1] == {"index_01.L": 1.0}                                  # mid-phalanx: its own
+    assert w[2] == {"hand.L": 1.0}                                      # palm, far from a knuckle
+    assert set(w[3]) == {"hand.L", "index_01.L"}                         # nearest knuckle only
+    assert w[3]["index_01.L"] < 0.5
+    assert w[4] == {"index_03.L": 1.0}
+    assert not any(k.startswith("middle") for x in w.values() for k in x)

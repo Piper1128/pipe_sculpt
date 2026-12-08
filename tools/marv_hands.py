@@ -75,7 +75,7 @@ def _normalise(w, keep=4):
     return {b: x / total for b, x in w.items()} if total > 0 else {}
 
 
-def hand_weights(weights, region, tags, neighbours, passes=3, factor=0.5):
+def hand_weights(weights, region, tags, neighbours, passes=3, factor=0.5, hold_fingers=False):
     """New weights for the hand's vertices from their Marv bone tags.
 
     weights: per vertex {bone: w} (Heat's, all vertices); region: the hand's vertex
@@ -97,6 +97,10 @@ def hand_weights(weights, region, tags, neighbours, passes=3, factor=0.5):
         new = {}
         for v in region:
             own = finger_of(tags[v])
+            if own and hold_fingers:
+                # H096: a finger's own vertices keep their bone; only the palm blends
+                new[v] = out[v]
+                continue
             acc, n = {}, 0
             for u in neighbours[v]:
                 wu = out.get(u, weights[u])
@@ -112,6 +116,62 @@ def hand_weights(weights, region, tags, neighbours, passes=3, factor=0.5):
                     mixed[b] = mixed.get(b, 0.0) + factor * x / n
             new[v] = _normalise(mixed)
         out = new
+    return out
+
+
+def _smooth(x):
+    x = min(1.0, max(0.0, x))
+    return x * x * (3.0 - 2.0 * x)
+
+
+def joint_band_weights(points, region, tags, bones, band, base=None):
+    """H096: the hand's weights blended across each finger joint by position, not diffused.
+
+    points: per vertex (x, y, z); region: the hand's vertex indices; tags: {vertex: bone};
+    bones: {bone: (head, tail)} for 'hand.L'/'hand.R' and the fingers' 'index_01.L' ...;
+    band: half the width over which a joint blends (the points' unit). A finger's vertex
+    blends with its parent within band of its bone's head and with its child within band of
+    the child's head, by a smoothstep along the bone; a palm vertex blends with the finger
+    whose first joint is nearest. No vertex takes a second finger. base: per vertex the
+    palm's own weights without finger bones (Heat's, for the wrist); {hand: 1} if missing.
+    Returns {vertex: {bone: w}} for the region."""
+    def along(x, b):
+        h, t = bones[b]
+        u = [t[k] - h[k] for k in range(3)]
+        n = sum(c * c for c in u) ** 0.5
+        return sum((x[k] - h[k]) * u[k] for k in range(3)) / n
+
+    def ramp(x, b):  # 0 before the joint at b's head, 1 past it
+        return _smooth((along(x, b) + band) / (2.0 * band))
+
+    firsts = [b for b in bones if b[:-2].endswith("_01")]
+    out = {}
+    for v in region:
+        t, x = tags[v], points[v]
+        f = finger_of(t)
+        if f:
+            name, side = t[:-2], t[-2:]
+            fing, i = name.split("_")
+            i = int(i)
+            parent = f"{fing}_{i - 1:02d}{side}" if i > 1 else f"hand{side}"
+            child = f"{fing}_{i + 1:02d}{side}" if f"{fing}_{i + 1:02d}{side}" in bones else None
+            wp = 1.0 - ramp(x, t) if parent in bones else 0.0
+            wc = ramp(x, child) if child else 0.0
+            w = {t: max(0.0, 1.0 - wp - wc)}
+            if wp > 0:
+                w[parent] = wp
+            if wc > 0:
+                w[child] = wc
+        else:
+            side = t[-2:] if t and t[-2:] in (".L", ".R") else None
+            own = [b for b in firsts if b.endswith(side)] if side else []
+            near = min(own, key=lambda b: sum((x[k] - bones[b][0][k]) ** 2 for k in range(3))) if own else None
+            wc = ramp(x, near) if near else 0.0
+            w = {b: y * (1.0 - wc) for b, y in ((base or {}).get(v) or {t: 1.0}).items()}
+            if wc > 0:
+                w[near] = w.get(near, 0.0) + wc
+        tot = sum(w.values())
+        out[v] = {b: y / tot for b, y in w.items() if y > 0}
     return out
 
 
@@ -288,7 +348,8 @@ def join_hands(context, body, hands, cut_z, band, hand_faces, report):
     bm.free()
 
 
-def weight_hands(mesh, group_texts, doc, core, report, passes=3, factor=0.5, by_tags=False):
+def weight_hands(mesh, group_texts, doc, core, report, passes=3, factor=0.5, by_tags=False,
+                 hold_fingers=False, joint_band_mm=0.0):
     """Replace Heat's weights on the hand's own vertices with Marv's bone tags.
 
     group_texts: Marv OBJs with bone groups (`exterior ... fingers` meshed around each
@@ -337,7 +398,17 @@ def weight_hands(mesh, group_texts, doc, core, report, passes=3, factor=0.5, by_
         a, b = e.vertices
         nb[a].append(b)
         nb[b].append(a)
-    new = hand_weights(weights, region, tags, nb, passes, factor)
+    if joint_band_mm > 0:
+        # H096: blend across each joint by position (the armature's bones, the mesh's frame)
+        arm = mesh.modifiers["GTR Armature"].object
+        M = mesh.matrix_world.inverted() @ arm.matrix_world
+        bones = {b.name: (tuple(M @ b.head_local), tuple(M @ b.tail_local)) for b in arm.data.bones
+                 if finger_of(b.name) or b.name.startswith("hand.")}
+        base = {i: _normalise({b: x for b, x in weights[i].items() if not finger_of(b)}) for i in region}
+        new = joint_band_weights([tuple(v.co) for v in me.vertices], region, tags, bones,
+                                 joint_band_mm * s, base)
+    else:
+        new = hand_weights(weights, region, tags, nb, passes, factor, hold_fingers)
     for i, w in new.items():
         for g in mesh.vertex_groups:
             g.remove([i])
@@ -351,5 +422,5 @@ def weight_hands(mesh, group_texts, doc, core, report, passes=3, factor=0.5, by_
         "finger_tagged": sum(1 for i in region if finger_of(tags[i])),
         "tag_distance_mm_median": round(dist[len(dist) // 2], 3),
         "tag_distance_mm_max": round(dist[-1], 3),
-        "passes": passes, "factor": factor,
+        "passes": passes, "factor": factor, "hold_fingers": hold_fingers, "joint_band_mm": joint_band_mm,
     }

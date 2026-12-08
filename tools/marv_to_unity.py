@@ -72,7 +72,10 @@ def _args():
     # The hands' weights from Marv's bone groups (exterior ... fingers meshed with its
     # groups around each hand) instead of Heat; the body keeps Heat (Marv lab H069).
     p.add_argument("--hand-groups", action="append", default=[])
-    p.add_argument("--hand-groups-by-tags", action="store_true")  # H095: region from the tags, no welded hand
+    p.add_argument("--hand-groups-by-tags", action="store_true")
+    p.add_argument("--hand-groups-passes", type=int, default=3)
+    p.add_argument("--hand-groups-hold-fingers", action="store_true")
+    p.add_argument("--hand-joint-band", type=float, default=0.0)  # H096: mm; blend across joints by position  # H096: only the palm's weights blend  # smoothing rounds of the hand's weights  # H095: region from the tags, no welded hand
     p.add_argument("--split-viewmodel", action="store_true")
     # The quad head (tools/face_head.py OBJ) sewn on at Marv's neck junction, from the
     # marv.face/1 file it was built from (tools/marv_face.py; Marv lab H072, H073).
@@ -298,7 +301,9 @@ def _run(args, report):
             with open(path, encoding="utf-8") as fh:
                 texts.append(fh.read())
         try:
-            marv_hands.weight_hands(mesh, texts, doc, core, report, by_tags=args.hand_groups_by_tags)
+            marv_hands.weight_hands(mesh, texts, doc, core, report, passes=args.hand_groups_passes,
+                                    by_tags=args.hand_groups_by_tags, hold_fingers=args.hand_groups_hold_fingers,
+                                    joint_band_mm=args.hand_joint_band)
         except Exception as e:  # noqa: BLE001 -- the report carries it
             report["notes"].append(f"weight_hands: {e!r}")
             return 1
