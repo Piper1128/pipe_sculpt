@@ -136,7 +136,7 @@ def test_joint_band_blends_across_the_knuckle_by_position():
     # H096: palm hand.L along x to the index's knuckle at x=10, index_01..03 on to x=40
     bones = {"hand.L": ((0, 0, 0), (10, 0, 0)), "index_01.L": ((10, 0, 0), (20, 0, 0)),
              "index_02.L": ((20, 0, 0), (30, 0, 0)), "index_03.L": ((30, 0, 0), (40, 0, 0)),
-             "middle_01.L": ((10, 0, 5), (20, 0, 5)), "index_01.R": ((9, 0, 1), (19, 0, 1))}
+             "middle_01.L": ((10, 0, 5), (20, 0, 5)), "index_01.R": ((9, 0, 0.5), (19, 0, 0.5))}
     pts = [(10, 0, 0), (15, 0, 0), (2, 0, 0), (9, 0, 0), (35, 0, 0)]
     tags = {0: "index_01.L", 1: "index_01.L", 2: "hand.L", 3: "hand.L", 4: "index_03.L"}
     w = mh.joint_band_weights(pts, range(5), tags, bones, 4.0)
