@@ -78,7 +78,7 @@ def arkit_from_ict(deltas):
     return out
 
 
-EXPR_NECK_FADE_RINGS = 12   # assumed (H099 development, male: 3/6 rings fold the throat at jawOpen, 20 cuts
+EXPR_NECK_FADE_RINGS = 12   # H099 refuted (folds the throat 6-8 rings up; not used by default). assumed (H099 development, male: 3/6 rings fold the throat at jawOpen, 20 cuts
                             # the chin's drop 7 %): an expression's move fades to 0 at the neck opening
 
 

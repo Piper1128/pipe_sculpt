@@ -60,8 +60,8 @@ def main(argv=None):
     ap.add_argument("--expressions", default=None,
                     help="H098: a directory of ICT-FaceKit's FaceXModel/<name>.obj, carried through the fit")
     ap.add_argument("--expr-neck-fade", type=int, default=None,
-                    help="H099: rings over which the expressions' moves fade to 0 at the neck opening "
-                         "(default face_ict_core.EXPR_NECK_FADE_RINGS with --neck; 0: none, the control)")
+                    help="H099 (refuted): rings over which the expressions' moves fade to 0 at the neck "
+                         "opening (default 0: none; marv_to_unity --face-shapes-neck-carry carries them, H100)")
     ap.add_argument("--shapes", default=None, help="H098: write ARKit's shapes (less tongueOut) here, JSON")
     a = ap.parse_args(argv)
     try:
@@ -84,9 +84,7 @@ def main(argv=None):
             deltas = {nm: {i: tuple(q[k] - p[k] for k in range(3)) for i, (p, q) in enumerate(zip(verts, c))
                            if max(abs(q[k] - p[k]) for k in range(3)) > SHAPE_EPS_MM}
                       for nm, c in carried.items()}
-            fade = a.expr_neck_fade
-            if fade is None:
-                fade = face_ict_core.EXPR_NECK_FADE_RINGS if "neck_opening" in rep else 0
+            fade = a.expr_neck_fade or 0   # H099 refuted: the fade folds the throat; H100 carries it instead
             if fade:
                 if "neck_opening" not in rep:
                     raise ValueError("--expr-neck-fade needs --neck")
