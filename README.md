@@ -444,7 +444,11 @@ Per shape no more overlap than ICT's own, eyes covered at blink. Open: the expre
 the neck opening (jawOpen 17.6 mm), so the seam to the body tears. H099 (refuted):
 `--expr-neck-fade 12` (the default with `--neck`; 0 is the old way) holds the opening still
 and the seam no longer tears, but jawOpen then folds the throat 6-8 rings up (12/6 faces).
-Open: carry ICT's throat move onto the body's neck instead.
+H100 (supported): `marv_to_unity.py --face-shapes-neck-carry 60` (the default with
+`--face-shapes-from`; `marv_face.neck_carry`) gives every vertex off the head within 60 mm
+of the opening the move of its 3 nearest opening vertices, fading to 0 at 60 mm: no face
+turned on the body's side in any shape (without it, jawOpen turns 63), and `ict_head.py`
+no longer fades (`--expr-neck-fade` defaults to 0).
 Nose, mouth and eye depth and every blendshape's size have no ANSUR II dimension; they are assumed.
 
 Marv's example files (`joints-male.json`, `joints-female.json`, marv 703fd3f; up +Y,
