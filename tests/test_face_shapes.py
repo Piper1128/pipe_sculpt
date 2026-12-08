@@ -141,3 +141,13 @@ def test_tongue_out_moves_the_tip_and_keeps_the_root():
     assert d[0] == (0.0, 0.0, 0.0) and d[1][2] == fs.TONGUE_OUT_MM and 0 < d[2][2] < fs.TONGUE_OUT_MM
     F.tongue = []
     assert fs.tongue_out(F) == {}
+
+
+def test_the_neck_opening_is_the_longest_border():
+    """H100: marv_face.neck_opening_of picks the head's neck opening, not an eye's hole: a tube
+    open at both ends, the lower ring 8 vertices, the upper 4 (seen red: taking the shortest)."""
+    lo = list(range(8))
+    hi = [8, 9, 10, 11]
+    faces = [[lo[2 * i], lo[2 * i + 1], hi[(i + 1) % 4], hi[i]] for i in range(4)]
+    faces += [[lo[2 * i + 1], lo[(2 * i + 2) % 8], hi[(i + 1) % 4]] for i in range(4)]
+    assert mf.neck_opening_of(faces) == set(lo)
