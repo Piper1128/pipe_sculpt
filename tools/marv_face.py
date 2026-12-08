@@ -81,7 +81,8 @@ def find_cut(points, neck, end_y, band_mm):
 
 
 def join_face(context, body, verts, faces, neck, end_y, joints_doc, core, band_mm, report,
-              at_junction=False, fixed_cut=False, parts=None, head_offset_mm=0.0, match_ring=False):
+              at_junction=False, fixed_cut=False, parts=None, head_offset_mm=0.0, match_ring=False,
+              seam_rings=0, seam_iterations=10):
     """Replace the body's head by the head (verts, faces in Blender's frame), whose own
     neck ends in a level ring at end_y (Marv mm). The body is cut at find_cut's level, at
     least band_mm under it (fixed_cut: exactly band_mm, H074's cut, the control of H075).
@@ -212,6 +213,24 @@ def join_face(context, body, verts, faces, neck, end_y, joints_doc, core, band_m
     bm = bmesh.new()
     bm.from_mesh(body.data)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    if seam_rings > 0:
+        # H094: the throat's corner spread over the seam's neighbourhood: the bridge's
+        # vertices and seam_rings rings either side relaxed (the outermost ring held), so
+        # the chin-neck angle is not taken in one edge
+        lay0 = bm.verts.layers.int.get(FACE_ATTR)
+        bm.verts.ensure_lookup_table()
+        ring = {v for f in bm.faces if {x[lay0] for x in f.verts} == {0, 1} for v in f.verts}
+        seen = set(ring)
+        layers = [ring]
+        for _ in range(seam_rings):
+            nxt = {w for v in layers[-1] for e in v.link_edges for w in e.verts} - seen
+            seen |= nxt
+            layers.append(nxt)
+        free = [v for v in seen if v not in layers[-1]]
+        for _ in range(seam_iterations):
+            bmesh.ops.smooth_vert(bm, verts=free, factor=0.5, use_axis_x=True, use_axis_y=True,
+                                  use_axis_z=True)
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
     bm.to_mesh(body.data)
     borders = sum(1 for e in bm.edges if e.is_boundary)
     # The bridge: faces with a vertex of the head and one of the body. On a neck its faces
