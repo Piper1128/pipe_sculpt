@@ -441,7 +441,10 @@ expressions through the same ear map, spline, cranium squeeze and neck cut as th
 (`arkit_from_ict`: X_L -> XLeft, browInnerUp and cheekPuff summed from their halves);
 `marv_to_unity.py --face-shapes-from OUT.json` puts them on the FBX, tongueOut still made.
 Per shape no more overlap than ICT's own, eyes covered at blink. Open: the expressions move
-the neck opening (jawOpen 17.6 mm), so the seam to the body tears (H099).
+the neck opening (jawOpen 17.6 mm), so the seam to the body tears. H099 (refuted):
+`--expr-neck-fade 12` (the default with `--neck`; 0 is the old way) holds the opening still
+and the seam no longer tears, but jawOpen then folds the throat 6-8 rings up (12/6 faces).
+Open: carry ICT's throat move onto the body's neck instead.
 Nose, mouth and eye depth and every blendshape's size have no ANSUR II dimension; they are assumed.
 
 Marv's example files (`joints-male.json`, `joints-female.json`, marv 703fd3f; up +Y,
