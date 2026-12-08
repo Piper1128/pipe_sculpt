@@ -793,10 +793,13 @@ def add_tongue(mesh, tongue_verts, tongue_faces, n_head, joints_doc, core, repor
 
 
 def add_shapes(mesh, verts, faces, parts, face_doc, joints_doc, core, shapes_core, report,
-               sabotage_mirror=None):
+               sabotage_mirror=None, shapes_from=None):
     """The ARKit 52 as shape keys on the mesh. verts, faces, parts: the head OBJ's (Marv's
     frame, doubles) followed by the tongue's; the jaw's weights are read from the mesh
-    (weight_face), through INDEX_ATTR. Also measures H081 (2)-(5) on the keys as stored."""
+    (weight_face), through INDEX_ATTR. Also measures H081 (2)-(5) on the keys as stored.
+    shapes_from (H098): {ARKit name: {head vertex: (dx, dy, dz)}} (tools/ict_head.py --shapes,
+    ICT's expressions carried through the fit); every name it has replaces the made one, and
+    a head vertex the seam's relaxation moved still takes its index."""
     parsed = core.parse_joints(joints_doc)
     m, s = parsed["matrix"], parsed["scale"]
 
@@ -810,9 +813,11 @@ def add_shapes(mesh, verts, faces, parts, face_doc, joints_doc, core, shapes_cor
     # an index is taken only where the vertex still stands where the OBJ put it: a bridge's
     # new vertices may carry an interpolated index
     to_mesh, stray = {}, 0
+    fa = me.attributes.get(FACE_ATTR)
     for i in range(len(me.vertices)):
         k = ix.data[i].value
-        if 0 < k <= len(verts) and math.dist(to_marv(me.vertices[i].co), verts[k - 1]) < 0.01:
+        relaxed = shapes_from is not None and fa is not None and fa.data[i].value == 1
+        if 0 < k <= len(verts) and (relaxed or math.dist(to_marv(me.vertices[i].co), verts[k - 1]) < 0.01):
             if k - 1 in to_mesh:
                 raise RuntimeError(f"two vertices carry the index {k}")
             to_mesh[k - 1] = i
@@ -826,7 +831,16 @@ def add_shapes(mesh, verts, faces, parts, face_doc, joints_doc, core, shapes_cor
     for k in range(len(verts)):
         v = me.vertices[to_mesh[k]]
         jaw_w.append(sum(g.weight for g in v.groups if g.group == gj))
-    sh = shapes_core.shapes(verts, faces, parts, jaw_w, face_doc, sabotage_mirror=sabotage_mirror)
+    if shapes_from is None:
+        sh = shapes_core.shapes(verts, faces, parts, jaw_w, face_doc, sabotage_mirror=sabotage_mirror)
+    else:
+        # H098: ICT's carried shapes; tongueOut (ICT has none) made on Marv's tongue
+        sh = {name: {int(k): tuple(v) for k, v in d.items()} for name, d in shapes_from.items()}
+        sh["tongueOut"] = shapes_core.tongue_out(shapes_core._Face(verts, faces, parts, jaw_w, face_doc))
+        missing = sorted(set(shapes_core.ARKIT_52) - set(sh))
+        if missing:
+            raise RuntimeError(f"shapes_from lacks {missing}")
+        report.setdefault("face_shapes", {})["made_not_carried"] = ["tongueOut"]
     mmap = shapes_core.mirror_map(verts)
     mirror = shapes_core.mirror_error(sh, mmap)
 

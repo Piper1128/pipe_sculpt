@@ -72,6 +72,7 @@ def _args():
     # The hands' weights from Marv's bone groups (exterior ... fingers meshed with its
     # groups around each hand) instead of Heat; the body keeps Heat (Marv lab H069).
     p.add_argument("--hand-groups", action="append", default=[])
+    p.add_argument("--face-shapes-from", default=None)  # H098: ict_head.py --shapes JSON (ICT's expressions)
     p.add_argument("--hand-groups-by-tags", action="store_true")  # H095: the region from the tags, no welded hand
     p.add_argument("--hand-groups-passes", type=int, default=3)  # smoothing rounds of the hand's weights
     p.add_argument("--hand-groups-hold-fingers", action="store_true")  # H096 development: only the palm blends
@@ -318,10 +319,16 @@ def _run(args, report):
                 marv_face.pose_jaw_check(bpy.context, mesh, face_doc, doc, core,
                                          args.face_jaw_check, report, glide_mm=args.face_jaw_glide)
             if not args.face_no_shapes and shape_in is not None:
+                sf = None
+                if args.face_shapes_from:
+                    with open(args.face_shapes_from, encoding="utf-8") as fh:
+                        sf = _json.load(fh)
                 marv_face.add_shapes(mesh, *shape_in, face_doc, doc, core, face_shapes_core, report,
-                                     sabotage_mirror=args.face_shapes_sabotage_mirror)
+                                     sabotage_mirror=args.face_shapes_sabotage_mirror, shapes_from=sf)
         except Exception as e:  # noqa: BLE001 -- the report carries it
+            import traceback
             report["notes"].append(f"weight_face: {e!r}")
+            report["notes"].append(traceback.format_exc()[-800:])
             return 1
     arm = mesh.modifiers["GTR Armature"].object
     report["armature"] = {

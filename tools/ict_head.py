@@ -19,6 +19,25 @@ import face_ict_core  # noqa: E402
 import face_ref_core  # noqa: E402
 
 
+SHAPE_EPS_MM = 1e-4   # a carried vertex moved less than this on every axis is not stored
+
+
+def read_ict(path, n):
+    """The first n vertices of an ICT-FaceKit OBJ in Marv's frame (as face_ref_core.load_reference:
+    cm to mm, x mirrored)."""
+    out = []
+    with open(path, encoding="utf-8") as fh:
+        for line in fh:
+            if line.startswith("v "):
+                x, y, z = (float(t) for t in line.split()[1:4])
+                out.append([-10.0 * x, 10.0 * y, 10.0 * z])
+                if len(out) == n:
+                    break
+    if len(out) != n:
+        raise ValueError("%s: %d vertices, %d expected" % (path, len(out), n))
+    return out
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("face")
@@ -38,6 +57,9 @@ def main(argv=None):
                     help="mm along the junction plane's normal (up > 0) to cut at instead (H094)")
     ap.add_argument("--clip-snap", type=float, default=None,
                     help="mm; kept vertices this close over the cut go onto it (H092; 0 is the control)")
+    ap.add_argument("--expressions", default=None,
+                    help="H098: a directory of ICT-FaceKit's FaceXModel/<name>.obj, carried through the fit")
+    ap.add_argument("--shapes", default=None, help="H098: write ARKit's shapes (less tongueOut) here, JSON")
     a = ap.parse_args(argv)
     try:
         with open(a.face, encoding="utf-8") as fh:
@@ -45,10 +67,25 @@ def main(argv=None):
         if face.get("schema") != "marv.face/1":
             print("not marv.face/1: %r" % face.get("schema"), file=sys.stderr)
             return 2
+        carry = None
+        if a.expressions:
+            n_ref = len(face_ref_core.load_reference(obj=face_ict_core.REF_OBJ)["verts"])
+            carry = {nm: read_ict(os.path.join(a.expressions, nm + ".obj"), n_ref)
+                     for nm in face_ict_core.ICT_EXPRESSIONS}
         verts, faces, rep = face_ict_core.build(face, pairs=not a.no_pairs, eyes=not a.no_eyes,
                                                 cranium=not a.no_cranium, ears=not a.no_ears, neck=a.neck,
                                                 clip_snap=a.clip_snap, neck_onto_frustum=not a.neck_cut_only,
-                                                neck_offset_mm=a.neck_offset)
+                                                neck_offset_mm=a.neck_offset, carry=carry)
+        if carry:
+            carried = rep.pop("carried")
+            deltas = {nm: {i: tuple(q[k] - p[k] for k in range(3)) for i, (p, q) in enumerate(zip(verts, c))
+                           if max(abs(q[k] - p[k]) for k in range(3)) > SHAPE_EPS_MM}
+                      for nm, c in carried.items()}
+            sh = face_ict_core.arkit_from_ict(deltas)
+            rep["shapes"] = {nm: len(d) for nm, d in sorted(sh.items())}
+            if a.shapes:
+                with open(a.shapes, "w", encoding="utf-8") as fh:
+                    json.dump({nm: {str(i): [round(x, 5) for x in v] for i, v in d.items()} for nm, d in sh.items()}, fh)
         if a.overlaps:
             pairs = face_ref_core.overlapping_faces(verts, faces, range(len(faces)))
             rep["self_overlap_pairs"] = [list(p) for p in pairs]
