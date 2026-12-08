@@ -81,11 +81,13 @@ def find_cut(points, neck, end_y, band_mm):
 
 
 def join_face(context, body, verts, faces, neck, end_y, joints_doc, core, band_mm, report,
-              at_junction=False, fixed_cut=False, parts=None):
+              at_junction=False, fixed_cut=False, parts=None, head_offset_mm=0.0):
     """Replace the body's head by the head (verts, faces in Blender's frame), whose own
     neck ends in a level ring at end_y (Marv mm). The body is cut at find_cut's level, at
     least band_mm under it (fixed_cut: exactly band_mm, H074's cut, the control of H075).
-    at_junction: the control of H073/H074, the first version's cut at the junction plane."""
+    at_junction: the control of H073/H074, the first version's cut at the junction plane;
+    with a head cut head_offset_mm over it (H094: MakeHuman's neck, fitted to the head's
+    own section in the plane, is cut there and the band between is bridged)."""
     import bmesh
     import bpy
     from mathutils import Vector
@@ -181,7 +183,7 @@ def join_face(context, body, verts, faces, neck, end_y, joints_doc, core, band_m
     # the head's opening: its border edges that lie on the junction plane (the eyes' holes
     # are borders too, far above it)
     head_ring = [e for e in bm.edges if e.is_boundary and all(v[lay] == 1 for v in e.verts)
-                 and all(abs((v.co - co).dot(no)) < 1.0 * s for v in e.verts)]
+                 and all(abs((v.co - co).dot(no) - head_offset_mm * s) < 1.0 * s for v in e.verts)]
     for e in bmesh_ring + head_ring:
         e.select = True
         for v in e.verts:
@@ -206,19 +208,35 @@ def join_face(context, body, verts, faces, neck, end_y, joints_doc, core, band_m
     # plane square to the neck's axis.
     lay = bm.verts.layers.int.get(FACE_ATTR)
     tilt = []
+    bend = []
+    bend_at = []
     for f in bm.faces:
         marks = {v[lay] for v in f.verts}
         if marks == {0, 1}:
             n = f.normal
             along = abs(n.dot(axis))
             tilt.append(math.degrees(math.asin(min(1.0, along))))
+            # H094: the seam's bend, the largest angle between a bridge face and a face
+            # beside it (a ledge is a bend; a smooth seam has the neck's own)
+            for e in f.edges:
+                for g in e.link_faces:
+                    if g is not f:
+                        bend.append(math.degrees(n.angle(g.normal, 0.0)))
+                        # (angle, the bridge face's centre in Blender's frame / scale, its
+                        # vertex count, whether the face beside it is the head's)
+                        bend_at.append((bend[-1], [round(x / s, 1) for x in f.calc_center_median()],
+                                        len(f.verts), {v[lay] for v in g.verts} == {1}))
     bm.free()
     report["face"] = {"head_verts": len(verts), "head_faces": len(faces),
                       "body_faces_removed": removed, "body_ring_edges": len(bmesh_ring),
                       "head_ring_edges": len(head_ring), "boundary_edges_after": borders,
                       "cut_below_end_mm": drop, "bridge_cuts": cuts,
                       "bridge_faces": len(tilt),
-                      "bridge_max_tilt_deg": max(tilt) if tilt else None}
+                      "bridge_max_tilt_deg": max(tilt) if tilt else None,
+                      "bridge_max_bend_deg": max(bend) if bend else None,
+                      "bridge_bend_p95_deg": sorted(bend)[int(0.95 * (len(bend) - 1))] if bend else None,
+                      "bridge_bend_median_deg": sorted(bend)[len(bend) // 2] if bend else None,
+                      "bridge_bend_worst": sorted(bend_at, key=lambda x: -x[0])[:8]}
 
 
 # --------------------------------------------------------------- the jaw and the eyes (H077)
