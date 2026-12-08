@@ -413,6 +413,12 @@ and the crotch height with one thin-plate spline in 5 rounds. Both bodies: 0 unw
 girths within 0.16 %, crotch 0.0 %, 13 378 quads closed, 0 self-overlaps (`--iterations 0`
 and `--no-crotch-knot` are the controls). Seen from the side: a kink under the buttocks. The
 head, weights and FBX on this body come next; `marv_to_unity` still exports Quadriflow's.
+H094 (development, no hypothesis yet): `ict_head.py --neck --neck-cut-only [--neck-offset]`
+cuts ICT's head at the junction plane without Marv's frustum, `mh_body.py --neck-head --face`
+fits MakeHuman's neck section in that plane onto ICT's (52.6 -> 0.4 mm), and
+`marv_to_unity --face-at-junction [--face-head-offset] [--face-match-ring]` sews them; the
+report's `bridge_max_bend_deg` measures the seam (H092's: 10.5 deg). Open: the seam bends
+35-127 deg at the throat in every variant tried (notes in Marv's project files).
 Nose, mouth and eye depth and every blendshape's size have no ANSUR II dimension; they are assumed.
 
 Marv's example files (`joints-male.json`, `joints-female.json`, marv 703fd3f; up +Y,
