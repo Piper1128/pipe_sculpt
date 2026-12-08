@@ -459,7 +459,7 @@ def _on_polygon(R, C, u, v, a):
     return C + best * d
 
 
-def _neck_pairs(V, F, ring, p0, n, per):
+def _neck_pairs(V, F, ring, p0, n, per, front_only=False):
     """H094: MakeHuman's neck, cut by the junction plane, onto the head's opening: each
     point of the section to where the ray from the opening's centre at the point's angle
     (about the section's own centre) meets the opening."""
@@ -468,6 +468,8 @@ def _neck_pairs(V, F, ring, p0, n, per):
     u, v = frame(n)
     P, C = _sample(s["points"], NECK_PER_SECTION, u, v)
     Cr = ring.mean(0)
+    if front_only:  # under the plane the back is MakeHuman's trapezius, not its neck
+        P = [x for x in P if x[2] > C[2]]
     return [(x, _on_polygon(ring, Cr, u, v, math.atan2((x - C) @ v, (x - C) @ u))) for x in P]
 
 
@@ -537,7 +539,7 @@ def fit_sections(verts, faces, MJ, Q, iterations=ITERATIONS, per=PER_SECTION, de
             head_v, head_f, p0, n = neck
             for off in NECK_OFFSETS_MM:
                 q = p0 + off * n
-                pairs += _neck_pairs(V, faces, neck_ring(head_v, head_f, q, n), q, n, per)
+                pairs += _neck_pairs(V, faces, neck_ring(head_v, head_f, q, n), q, n, per, front_only=off < 0)
         H = _held(V, MJ, head=neck is None)
         keep = {}
         for p, q in [(p, q) for p, q in pairs] + [(h, h) for h in H]:

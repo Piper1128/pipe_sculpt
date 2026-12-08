@@ -80,6 +80,7 @@ def _args():
     p.add_argument("--face-band", type=float, default=8.0)
     p.add_argument("--face-at-junction", action="store_true")  # H073/H074's control; H094's cut
     p.add_argument("--face-head-offset", type=float, default=0.0)  # H094: the head's opening this far over the plane
+    p.add_argument("--face-match-ring", action="store_true")  # H094: the body's ring split to the head's count
     p.add_argument("--face-fixed-cut", action="store_true")    # H075's control only
     # The face bones (marv.face/1 'joints': Jaw, LeftEye, RightEye; Marv lab H077): the
     # jaw weighted under the plane through the jaw joints and the mouth's corners, an
@@ -251,7 +252,8 @@ def _run(args, report):
                                 face_core.neck_end_y(face_doc), doc, core, args.face_band, report,
                                 at_junction=args.face_at_junction,
                                 fixed_cut=args.face_fixed_cut, parts=parts,
-                                head_offset_mm=args.face_head_offset)
+                                head_offset_mm=args.face_head_offset,
+                                match_ring=args.face_match_ring)
             if "joints" in face_doc:
                 rigging = sys.modules[f"{_ADDON_NAME}.rigging"]
                 marv_face.add_face_bones(mesh, face_doc, doc, core, rigging.META_PROP, report)

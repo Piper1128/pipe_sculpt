@@ -81,7 +81,7 @@ def find_cut(points, neck, end_y, band_mm):
 
 
 def join_face(context, body, verts, faces, neck, end_y, joints_doc, core, band_mm, report,
-              at_junction=False, fixed_cut=False, parts=None, head_offset_mm=0.0):
+              at_junction=False, fixed_cut=False, parts=None, head_offset_mm=0.0, match_ring=False):
     """Replace the body's head by the head (verts, faces in Blender's frame), whose own
     neck ends in a level ring at end_y (Marv mm). The body is cut at find_cut's level, at
     least band_mm under it (fixed_cut: exactly band_mm, H074's cut, the control of H075).
@@ -184,6 +184,18 @@ def join_face(context, body, verts, faces, neck, end_y, joints_doc, core, band_m
     # are borders too, far above it)
     head_ring = [e for e in bm.edges if e.is_boundary and all(v[lay] == 1 for v in e.verts)
                  and all(abs((v.co - co).dot(no) - head_offset_mm * s) < 1.0 * s for v in e.verts)]
+    if match_ring and 0 < len(bmesh_ring) < len(head_ring):
+        # H094: the body's ring split at its longest edges to the head's count, so the bridge
+        # is quads (a fan of triangles where the counts differ bends the seam)
+        extra = len(head_ring) - len(bmesh_ring)
+        longest = sorted(bmesh_ring, key=lambda e: -e.calc_length())
+        k = len(bmesh_ring)
+        cuts = {e: extra // k + (1 if i < extra % k else 0) for i, e in enumerate(longest)}
+        for c in sorted(set(cuts.values())):
+            if c:
+                bmesh.ops.subdivide_edges(bm, edges=[e for e, x in cuts.items() if x == c], cuts=c)
+        bmesh_ring = [e for e in bm.edges if e.is_boundary
+                      and all(on_ring(v) and near_neck(v) for v in e.verts)]
     for e in bmesh_ring + head_ring:
         e.select = True
         for v in e.verts:
