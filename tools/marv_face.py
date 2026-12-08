@@ -786,6 +786,15 @@ def add_shapes(mesh, verts, faces, parts, face_doc, joints_doc, core, shapes_cor
         for w in (1.0, 0.5):
             X = posed(("eyeBlink" + nm, w))
             blink[f"{nm}@{w}"] = math.dist(X[u], X[l])
+    # H087: the lids' gap where the eye is and the greatest along the opening, and the
+    # head's self-overlap with both eyes shut
+    lid_gap, lid_gap_max = {}, {}
+    for nm, sd in shapes_core.SIDES:
+        for w in (1.0, 0.5):
+            X = posed(("eyeBlink" + nm, w))
+            lid_gap[f"{nm}@{w}"] = F.lid_gap_at_centre(sd, lambda k, X=X: X[to_mesh[k]])
+            lid_gap_max[f"{nm}@{w}"] = F.lid_gap_max(sd, lambda k, X=X: X[to_mesh[k]])
+    Xb = posed(("eyeBlinkLeft", 1.0), ("eyeBlinkRight", 1.0))
     U = to_mesh[min(F.upper, key=lambda k: abs(verts[k][0]))]
     L = to_mesh[min(F.lower, key=lambda k: abs(verts[k][0]))]
     lm = {x["name"]: x["at"] for x in face_doc["landmarks"]}
@@ -804,6 +813,9 @@ def add_shapes(mesh, verts, faces, parts, face_doc, joints_doc, core, shapes_cor
         "max_move_mm": moved,
         "turned_outside_mouth": turned,
         "blink_rim_middles_mm": blink,
+        "blink_lid_gap_centre_mm": lid_gap,
+        "blink_lid_gap_max_mm": lid_gap_max,
+        "self_overlap_blink": overlap(Xb),
         "self_overlap_rest": overlap(rest),
         "self_overlap_jaw_open": overlap(Xo),
         "jaw_weight_menton": jaw_w[k_ment],

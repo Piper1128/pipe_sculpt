@@ -14,6 +14,18 @@ import marv_face as mf  # noqa: E402
 DATA = os.path.join(os.path.dirname(__file__), "data", "marv_face_female_p0_cranium.json")
 
 
+def _lower_at(chain, x):
+    """y of chain (points) at x, linear between the points sorted by x, held at the ends."""
+    c = sorted(chain)
+    if x <= c[0][0]:
+        return c[0][1]
+    for a, b in zip(c, c[1:]):
+        if x <= b[0]:
+            t = 0.0 if b[0] == a[0] else (x - a[0]) / (b[0] - a[0])
+            return a[1] + t * (b[1] - a[1])
+    return c[-1][1]
+
+
 def test_face_parts_split_the_lips_at_their_corners(tmp_path):
     with open(DATA, encoding="utf-8") as fh:
         face = json.load(fh)
@@ -26,7 +38,11 @@ def test_face_parts_split_the_lips_at_their_corners(tmp_path):
     up = [verts[i] for i, p in enumerate(parts) if p == mf.PART_UPPER_LIP]
     lo = [verts[i] for i, p in enumerate(parts) if p == mf.PART_LOWER_LIP]
     assert parts.count(mf.PART_CORNER) == 2 and len(up) == len(lo) > 0
-    assert min(p[1] for p in up) > max(p[1] for p in lo) - 1e-9
+    # at each x the upper lip is over the lower (H087: with ICT-FaceKit's mouth corners the
+    # upper lip near a corner lies 0.33 mm under the lower lip's middle, so the lips' y
+    # ranges overlap; the split is still right where it is compared at the same x)
+    assert all(p[1] > _lower_at(lo, p[0]) - 1e-9 for p in up)
+    assert not all(p[1] > _lower_at(up, p[0]) - 1e-9 for p in lo)   # the control: swapped, red
     # the control: without the corners' split the halves are one loop, not two lips
     lip = tags["lip_line"]
     assert len(up) + len(lo) + 2 == len(lip)

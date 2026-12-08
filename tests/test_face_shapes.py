@@ -78,6 +78,23 @@ def test_blink_closes_the_eye_and_half_a_blink_does_not(head):
         assert math.dist(*(posed(head, ("eyeBlink" + nm, 0.5))[i] for i in (u, l))) > 1.0
 
 
+def test_blink_shuts_the_lids_at_the_eyes_centre(head):
+    # H087: the lids' edges meet where the eye is and along the whole opening, not only
+    # at the rim's middle vertices
+    f = fs._Face(head["V"], head["F"], head["P"], head["W"], head["face"])
+    for nm, s in fs.SIDES:
+        rest = f.lid_gap_at_centre(s, lambda i: head["V"][i])
+        X = posed(head, ("eyeBlink" + nm, 1.0))
+        assert rest > 5.0
+        assert f.lid_gap_at_centre(s, lambda i: X[i]) <= 0.5
+        assert f.lid_gap_max(s, lambda i: X[i]) <= 1.0
+        # the control: nine tenths of a blink leaves the eye open
+        X9 = posed(head, ("eyeBlink" + nm, 0.9))
+        assert f.lid_gap_at_centre(s, lambda i: X9[i]) > 0.5
+        up, lo = f.rim_chains(s)
+        assert up[0] == lo[0] and up[-1] == lo[-1] and not set(up[1:-1]) & set(lo[1:-1])
+
+
 def test_jaw_open_drops_the_menton_and_mouth_close_seals_the_lips(head):
     lm = {x["name"]: x["at"] for x in head["face"]["landmarks"]}
     n = head["n"]

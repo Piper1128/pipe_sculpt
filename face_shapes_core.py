@@ -332,14 +332,100 @@ class _Face:
         ids = [i for i in self.rim[s] if (self.v[i][1] > E[1]) == upper]
         return min(ids, key=lambda i: abs(self.v[i][0] - E[0]))
 
+    def rim_chains(self, s):
+        """The rim split at its two corners (least and greatest x) into the upper and the
+        lower lid's edge, each from the inner to the outer corner by x, the corners in both."""
+        rim = set(self.rim[s])
+        start = min(rim, key=lambda i: self.v[i][0])
+        loop, prev = [start], None
+        while True:
+            nxt = [j for j in self.nb[loop[-1]] if j in rim and j != prev and j not in loop[1:]]
+            if not nxt:
+                raise ValueError("the eye rim is not a loop")
+            if start in nxt and len(loop) > 2:
+                break
+            nxt = [j for j in nxt if j != start]
+            prev = loop[-1]
+            loop.append(nxt[0])
+        end = loop.index(max(loop, key=lambda i: self.v[i][0]))
+        a, b = loop[:end + 1], loop[end:] + [start]
+        ya = sum(self.v[i][1] for i in a) / len(a)
+        yb = sum(self.v[i][1] for i in b) / len(b)
+        up, lo = (a, b) if ya > yb else (b, a)
+        key = lambda i: self.v[i][0]
+        return sorted(up, key=key), sorted(lo, key=key)
+
+    @staticmethod
+    def _along_x(chain_x, values, x):
+        """values (one per point of a chain sorted by x) interpolated at x, held at the ends."""
+        if x <= chain_x[0]:
+            return values[0]
+        for k in range(len(chain_x) - 1):
+            if x <= chain_x[k + 1]:
+                d = chain_x[k + 1] - chain_x[k]
+                t = 0.0 if d == 0 else (x - chain_x[k]) / d
+                return values[k] + t * (values[k + 1] - values[k])
+        return values[-1]
+
+    def lid_gap_at(self, s, pos, x):
+        """The distance, at x, between the upper and the lower lid's edge, with each vertex
+        at pos(i), each edge linear between its vertices by their x at rest."""
+        pts = []
+        for ch in self.rim_chains(s):
+            xs = [self.v[i][0] for i in ch]
+            pts.append([self._along_x(xs, [pos(i)[k] for i in ch], x) for k in range(3)])
+        return math.dist(pts[0], pts[1])
+
+    def lid_gap_at_centre(self, s, pos):
+        """lid_gap_at the eye's centre x (H087: the rim middles sit at different x, so their
+        distance need not close)."""
+        return self.lid_gap_at(s, pos, self.eye[s][0])
+
+    def lid_gap_max(self, s, pos):
+        """The greatest lid_gap_at over the x of every rim vertex but the two corners."""
+        up, lo = self.rim_chains(s)
+        xs = [self.v[i][0] for i in up[1:-1] + lo[1:-1]]
+        return max(self.lid_gap_at(s, pos, x) for x in xs)
+
     def blink(self, s):
+        """Each lid's edge turned about the eye's x axis to the angle a third of the way
+        down from the upper to the lower edge (am = al + (au - al) / 3, H081, taken at the
+        upper edge's vertices and linear between them), so both edges meet along their
+        whole length; the corners, where the edges meet
+        already, do not move. Rings out from the rim take (EYE_RINGS+1-k)/(EYE_RINGS+1) of
+        the turn at their x (H087: before, one turn from the rim middles was scaled by
+        eye_profile, and the middles, off the eye's centre x, stopped 1-2.5 mm apart)."""
         E = self.eye[s]
-        u, l = self.v[self.rim_middle(s, True)], self.v[self.rim_middle(s, False)]
-        au = math.atan2(u[1] - E[1], u[2] - E[2])
-        al = math.atan2(l[1] - E[1], l[2] - E[2])
-        am = al + (au - al) / 3.0
-        # rotate_x's positive angle turns +z toward +y: the angle atan2(dy, dz) grows by it
-        return self.eye_shape(s, lambda p, up, f: rotate_x(p, E, ((am - au) if up else (am - al)) * f))
+        up, lo = self.rim_chains(s)
+        ang = lambda p: math.atan2(p[1] - E[1], p[2] - E[2])
+        ux, ua = [self.v[i][0] for i in up], [ang(self.v[i]) for i in up]
+        lx, la = [self.v[i][0] for i in lo], [ang(self.v[i]) for i in lo]
+        # the closed line, sampled at the upper edge's vertices: there the upper edge lands
+        # exactly, and the lower edge's vertices land on it between them (sampled at both
+        # edges' vertices it bends where only one edge has a vertex, and the other edge's
+        # straight side stood 1.96 mm off it at the female's outer corner, H087)
+        ma = [self._along_x(lx, la, x) + (a - self._along_x(lx, la, x)) / 3.0 for x, a in zip(ux, ua)]
+        upper_rim, lower_rim = set(up) - set(lo), set(lo) - set(up)
+        allowed = set(self.skin) | set(self.rim[s])
+        ring = self.rings(self.rim[s], EYE_RINGS, allowed)
+        out = {}
+        for i, k in ring.items():
+            p = self.v[i]
+            au, al = self._along_x(ux, ua, p[0]), self._along_x(lx, la, p[0])
+            am = self._along_x(ux, ma, p[0])
+            if i in upper_rim:
+                is_up = True
+            elif i in lower_rim:
+                is_up = False
+            else:
+                is_up = ang(p) > (au + al) / 2.0
+            f = (EYE_RINGS + 1 - k) / (EYE_RINGS + 1)
+            # rotate_x's positive angle turns +z toward +y: the angle atan2(dy, dz) grows by it
+            turn = ((am - au) if is_up else (am - al)) * f
+            if turn == 0.0:
+                continue
+            out[i] = _sub(rotate_x(p, E, turn), p)
+        return out
 
 
 def shapes(verts, faces, parts, jaw_w, face, sabotage_mirror=None):
