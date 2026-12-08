@@ -378,6 +378,13 @@ Marv lab H089: `apply_reference(arc_planes=...)` backs off only within `ARC_BAND
 and the blink follow the rim by 1 - d / `EYE_REACH_MM` 7.4 (`eye_skin`). Both bodies: form and
 measures hold, 0 overlaps at rest and under jawOpen, female cheeks -0.77 mm from ICT. Refuted:
 eyeBlink / eyeLook turn 1-3 faces at the lower lid's edge.
+Marv lab H090 (could not run, a control green): `LIP_FROM_CONTACT` pairs the lip line, corner
+to corner by length (`chain_pairs_by_length`), with the ring where ICT's lips meet
+(`lip_contact_ring`, ring 6-7, about 1 mm) and leaves ICT's rolled-in lip faces out of the
+surface. The lips close at rest (1.07 / 0.96 mm, H089 5.80 / 5.35) but fold 40 / 64 faces
+within 3 rings of the line (`folded_near_lips`; on the border 20), the female's nose moves
++2.5 mm. Off by default. A stale `__pycache__` from a sabotage restored in the same second
+with the same size ran the sabotaged code once: clear it after a sabotage.
 Nose, mouth and eye depth and every blendshape's size have no ANSUR II dimension; they are assumed.
 
 Marv's example files (`joints-male.json`, `joints-female.json`, marv 703fd3f; up +Y,

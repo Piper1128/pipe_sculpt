@@ -50,8 +50,10 @@ EYE_FADE_RINGS = 3       # assumed: Marv's rings from the eye holes over which t
 EYE_CLEAR_MM = 0.5       # = face_core.LID_GAP_MM: the skin keeps this far off the eyeball
 EYE_SPLINE_ROUNDS = 4    # rounds of adding skin that the spline puts inside an eyeball
 BACK_OFF_ROUNDS = 6      # rounds of halving the lay where the skin passes through itself
-LIP_FROM_CONTACT = True  # H090: Marv's lip line goes onto the ring where the reference's lips meet,
-                         # not onto its inner border, which lies behind the rolled-in lips
+LIP_FROM_CONTACT = False  # H090: True puts Marv's lip line on the ring where the reference's lips
+                          # meet, not on its inner border behind the rolled-in lips; the lips then
+                          # close (1.07 / 0.96 mm) but fold 40 / 64 faces at the line (20 on the
+                          # border), so it stays off until a later hypothesis holds
 LIP_CONTACT_MAX_RINGS = 12  # assumed: rings out from the reference's lip border searched for the contact
 LIP_GAP_BAND_MM = 1.2    # assumed: half-width of the midline band the lips' gap is read in
 HOLD_STRIDE = 7          # every 7th held vertex goes into step 2's spline (its size is cubic)
