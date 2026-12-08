@@ -153,6 +153,8 @@ def main():
     ap.add_argument("--no-crotch-knot", action="store_true", help="the bones' stretch uniform (control)")
     ap.add_argument("--neck-head", help="H094: the head OBJ (ict_head.py --neck --neck-cut-only --neck-offset -24) "
                     "whose section in the junction plane the neck is fitted to")
+    ap.add_argument("--seam-band", type=float, default=8.0,
+                    help="H094: mm under the junction plane where the body is cut (marv_to_unity --face-band)")
     ap.add_argument("--head-shift", action="store_true",
                     help="H094 development: the head's carrier moved by the neck's offset before the spline "
                          "(male: 0, 38.8, -44.2 mm; seam bend 127 deg, so off by default)")
@@ -202,6 +204,11 @@ def main():
                                  log=lambda s: print(s, flush=True), neck=neck)
     if neck is not None:
         rep["neck_gap_mm"] = [round(x, 2) for x in mb.neck_gap(Vf, Fm, ring, p0, n0)]
+        # the faces that stay once the body is cut a.seam_band under the plane (H094)
+        q = p0 - a.seam_band * n0
+        kept = [f for f in Fm if all(sum((Vf[i][k] - q[k]) * n0[k] for k in range(3)) < 0 for i in f)]
+        rep["overlaps_kept"] = overlaps(Vf, kept)
+        rep["kept_faces"] = len(kept)
     m = mb.measure(Vf, Fm, MJ, Q)
     rep["after"] = table(m)
     rep["rounds_worst_girth"] = [round(x, 5) for x in rounds]
