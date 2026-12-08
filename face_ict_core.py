@@ -41,8 +41,14 @@ DOME = [(e, a) for e in (30.0, 60.0) for a in (45.0, 90.0, 135.0, 180.0, -135.0,
 # plane is pinned to Marv's half-ellipsoid; the forehead below 60 degrees stays ICT's
 
 
+HEAD_VERTS = 11248         # ICT's face and head; the mouth socket's own vertices follow (H092)
+HEAD_POLYS = 11144         # and its polygons: Marv's measures are taken on these (a section
+                           # through the mouth would add the socket's inside)
+REF_OBJ = "face_head_mouth.obj"
+
+
 def _pick(V, pred, key):
-    return max((i for i, p in enumerate(V) if pred(p)), key=lambda i: key(V[i]))
+    return max((i for i, p in enumerate(V[:HEAD_VERTS]) if pred(p)), key=lambda i: key(V[i]))
 
 
 def picks(ref):
@@ -60,7 +66,7 @@ def picks(ref):
     hol = V[_pick(V, lambda p: mid(p) and p[2] > 0 and -170 < p[1] < -85, lambda p: -p[2])]
     dy, dz = hol[1] - me[1], hol[2] - me[2]
     n = math.hypot(dy, dz)
-    out["throat"] = max((i for i, p in enumerate(V) if mid(p) and hol[1] < p[1] < me[1] and p[2] > 0),
+    out["throat"] = max((i for i, p in enumerate(V[:HEAD_VERTS]) if mid(p) and hol[1] < p[1] < me[1] and p[2] > 0),
                         key=lambda i: -((V[i][1] - me[1]) * dz - (V[i][2] - me[2]) * dy) / n)
     for side, s in (("right", 1.0), ("left", -1.0)):
         ear = lambda p, s=s: s * p[0] > EAR_X_MIN and abs(p[1] - 8.0) < 40.0 and abs(p[2]) < 25.0
@@ -76,7 +82,7 @@ def picks(ref):
     for e, a in DOME:
         d = _dir(e, a)
         out["dome_%g_%g" % (e, a)] = max(
-            (i for i, p in enumerate(V) if p[1] > yc),
+            (i for i, p in enumerate(V[:HEAD_VERTS]) if p[1] > yc),
             key=lambda i: _cos([V[i][0] / ax, (V[i][1] - yc) / ay, V[i][2] / az], d))
     return out
 
@@ -148,7 +154,7 @@ def scale_ears(V, ids, face):
 def build(face, ref=None, pairs=True, eyes=True, cranium=True, ears=True):
     """(verts, faces, report). pairs=False keeps H086's seven alone, eyes=False leaves the
     eye rims where the spline puts them, cranium=False skips the scale (the controls)."""
-    ref = ref or fr.load_reference()
+    ref = ref or fr.load_reference(obj=REF_OBJ)
     ids = picks(ref)
     V, ear_k = scale_ears(ref["verts"], ids, face) if ears else (ref["verts"], {})
     tg = targets(face, {**ref, "verts": V}, ids)
@@ -192,10 +198,13 @@ def build(face, ref=None, pairs=True, eyes=True, cranium=True, ears=True):
             dst.append(t)
             taken.add(tuple(V[i]))
     m = fc.Mesh([list(p) for p in R], [list(x) for x in ref["faces"]])
+
+    def skin():
+        return fc.Mesh(m.verts, m.faces[:HEAD_POLYS])
     C = {c["name"]: c["measured_mm"] for c in face["checks"]}
     cr = face["cranium"]
     yg = cr["girth_y"]
-    g_before = fc.horizontal_girth(m, yg)
+    g_before = fc.horizontal_girth(skin(), yg)
     t = fc.face_targets(face)
     z0 = t["pupil_left"][2] - CRANIUM_FRONT_MM
     base = [list(p) for p in m.verts]
@@ -213,7 +222,7 @@ def build(face, ref=None, pairs=True, eyes=True, cranium=True, ears=True):
         for _ in range(30):
             mid_k = (lo + hi) / 2
             m.verts = [squeeze(p, mid_k) for p in base]
-            g = fc.horizontal_girth(m, yg)
+            g = fc.horizontal_girth(skin(), yg)
             tried.append((mid_k, g))
             if g < C["head_circumference"]:
                 lo = mid_k
@@ -232,9 +241,9 @@ def build(face, ref=None, pairs=True, eyes=True, cranium=True, ears=True):
         "picks": {k: [ids[k], [round(x, 2) for x in ref["verts"][ids[k]]]] for k in ids},
         "ear_scale": ear_k,
         "head_circumference_before_mm": g_before, "cranium_scale": scale,
-        "head_circumference_mm": fc.horizontal_girth(m, yg),
-        "chin_arc_mm": fc.chin_arc(m, lm),
-        "submandibular_arc_mm": fc.submandibular_arc(m, lm, face["neck"]["throat"]),
+        "head_circumference_mm": fc.horizontal_girth(skin(), yg),
+        "chin_arc_mm": fc.chin_arc(skin(), lm),
+        "submandibular_arc_mm": fc.submandibular_arc(skin(), lm, face["neck"]["throat"]),
         "targets": {"head_circumference": C["head_circumference"],
                     "bitragion_chin_arc": C["bitragion_chin_arc"],
                     "bitragion_submandibular_arc": C["bitragion_submandibular_arc"]},

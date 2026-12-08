@@ -4,7 +4,8 @@
 
 ICT_DIR holds ICT-FaceKit's FaceXModel/generic_neutral_mesh.obj and vertex_indices.json
 (github.com/ICT-VGL/ICT-FaceKit, MIT, USC Institute for Creative Technologies 2020).
-OUT_DIR (default data/ict_facekit) gets face_head.obj -- geometry #0 Face and #1 Head and
+OUT_DIR (default data/ict_facekit) gets face_head_mouth.obj (also #2 Mouth socket, polygons
+11144..13225, vertices to 13293: Marv lab H092) and face_head.obj -- geometry #0 Face and #1 Head and
 Neck of the README's table, vertices 0..11247 and polygons 0..11143, positions as in the
 source (cm, +y up, +z forward, the subject's left at +x), no texture coordinates -- and
 landmarks.json: seven landmarks named as in marv.face/1, the face part's polygon count and
@@ -20,6 +21,8 @@ import sys
 FACE_POLYS = 9230          # README: #0 Face, polygons [0:9229]
 HEAD_POLYS = 11144         # + #1 Head and Neck, polygons [9230:11143]
 HEAD_VERTS = 11248         # vertices [0:11247]
+MOUTH_POLYS = 13226        # + #2 Mouth socket, polygons [11144:13225] (Marv lab H092)
+MOUTH_VERTS = 13294        # its vertices [11248:13293]; its rim is the face's lip border
 EYEBALLS = ((21451, 23021), (23021, 24591))   # README: #7, #8 eyeball vertex ranges
 SELLION = 27               # Multi-PIE 68: the top of the nose bridge
 MENTON_MIN_Z_CM = 8.55     # assumed: the soft-tissue menton is the lowest midline point in
@@ -88,6 +91,14 @@ def main(argv=None):
         for p in verts[:HEAD_VERTS]:
             fh.write("v %.6f %.6f %.6f\n" % tuple(p))
         for f in faces[:HEAD_POLYS]:
+            fh.write("f " + " ".join(str(v + 1) for v in f) + "\n")
+    # the head with its mouth socket, for face_ict_core (H092): the socket shares the face's
+    # 74 lip border vertices, so face + socket close the mouth
+    with open(os.path.join(out, "face_head_mouth.obj"), "w", encoding="utf-8", newline="\n") as fh:
+        fh.write("# ICT-FaceKit generic_neutral_mesh.obj, geometry #0 Face + #1 Head and Neck + #2 Mouth socket (MIT, see LICENSE)\n")
+        for p in verts[:MOUTH_VERTS]:
+            fh.write("v %.6f %.6f %.6f\n" % tuple(p))
+        for f in faces[:MOUTH_POLYS]:
             fh.write("f " + " ".join(str(v + 1) for v in f) + "\n")
     meta = {"source": "https://github.com/ICT-VGL/ICT-FaceKit FaceXModel/",
             "sha256": {"generic_neutral_mesh.obj": sha256(obj), "vertex_indices.json": sha256(idx)},

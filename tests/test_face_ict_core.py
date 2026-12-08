@@ -25,7 +25,7 @@ def face():
 
 @pytest.fixture(scope="module")
 def ref():
-    return fr.load_reference()
+    return fr.load_reference(obj=fi.REF_OBJ)
 
 
 def _err(r, name):

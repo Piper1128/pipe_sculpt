@@ -63,10 +63,11 @@ RAY_REACH_MM = 20.0      # assumed: how far along its normal a vertex looks for 
 NORMAL_COS = 0.5         # assumed: a vertex lands only on reference triangles within 60 degrees of its normal
 
 
-def load_reference(path=REF_DIR):
-    """{'verts', 'faces', 'face_polygons', 'landmarks'} in Marv's frame (mm, mirrored)."""
+def load_reference(path=REF_DIR, obj="face_head.obj"):
+    """{'verts', 'faces', 'face_polygons', 'landmarks'} in Marv's frame (mm, mirrored).
+    obj "face_head_mouth.obj" adds ICT's mouth socket after the head (face_ict_core, H092)."""
     verts, faces = [], []
-    with open(os.path.join(path, "face_head.obj"), encoding="utf-8") as fh:
+    with open(os.path.join(path, obj), encoding="utf-8") as fh:
         for line in fh:
             if line.startswith("v "):
                 x, y, z = (float(t) for t in line.split()[1:4])
