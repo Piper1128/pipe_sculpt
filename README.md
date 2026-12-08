@@ -403,6 +403,16 @@ and in metres ICT's 226 smallest triangles made heat fail for every vertex (`--h
 is the control; H085's quad body differs by at most 0.0054). Both bodies: 0 unweighted, lower
 lip 1, upper 0, jawOpen without new overlaps. A ledge shows along the junction plane (images
 in Marv's lab, not yet predicted).
+Marv lab H093 (supported): the body on MakeHuman's base mesh (CC0, `data/makehuman`, cut by
+`tools/mh_reference.py`). `tools/mh_body.py` poses it as Marv in Blender (MakeHuman's joints as
+bones, bone heat in mm, the clavicle a third of the arms' lowering), `mh_body_core.bone_map`
+carries each bone onto Marv's joints (a knot takes MakeHuman's crotch level, 91 mm under its
+hips, to Marv's 58 mm; the clavicle starts where the spine carries it), and `fit_sections`
+fits sections to ANSUR's 14 limb girths, the trunk's 3 circumferences (C and the B:D ratio)
+and the crotch height with one thin-plate spline in 5 rounds. Both bodies: 0 unweighted,
+girths within 0.16 %, crotch 0.0 %, 13 378 quads closed, 0 self-overlaps (`--iterations 0`
+and `--no-crotch-knot` are the controls). Seen from the side: a kink under the buttocks. The
+head, weights and FBX on this body come next; `marv_to_unity` still exports Quadriflow's.
 Nose, mouth and eye depth and every blendshape's size have no ANSUR II dimension; they are assumed.
 
 Marv's example files (`joints-male.json`, `joints-female.json`, marv 703fd3f; up +Y,
