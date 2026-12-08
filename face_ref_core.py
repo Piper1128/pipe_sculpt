@@ -50,6 +50,10 @@ EYE_FADE_RINGS = 3       # assumed: Marv's rings from the eye holes over which t
 EYE_CLEAR_MM = 0.5       # = face_core.LID_GAP_MM: the skin keeps this far off the eyeball
 EYE_SPLINE_ROUNDS = 4    # rounds of adding skin that the spline puts inside an eyeball
 BACK_OFF_ROUNDS = 6      # rounds of halving the lay where the skin passes through itself
+LIP_FROM_CONTACT = True  # H090: Marv's lip line goes onto the ring where the reference's lips meet,
+                         # not onto its inner border, which lies behind the rolled-in lips
+LIP_CONTACT_MAX_RINGS = 12  # assumed: rings out from the reference's lip border searched for the contact
+LIP_GAP_BAND_MM = 1.2    # assumed: half-width of the midline band the lips' gap is read in
 HOLD_STRIDE = 7          # every 7th held vertex goes into step 2's spline (its size is cubic)
 HOLD_PICKS = 400         # at most about this many before mirroring (the one-level head takes every 7th of < 2800)
 GRID_MM = 6.0
@@ -469,6 +473,62 @@ def reference_loops(ref):
     return out
 
 
+def lip_contact_ring(verts, faces, border, max_rings=LIP_CONTACT_MAX_RINGS, band=LIP_GAP_BAND_MM):
+    """The ring around the reference's lip border where its lips meet (H090).
+
+    The reference's mouth border lies inside the mouth: its lips roll in, and their faces
+    run from the border forward and up (or down) to where the upper and lower lip touch,
+    then out over the lips' fronts (midline gap 11.4 mm at the border, about 1 mm three
+    to four millimetres further out, 2026-12-08 sections in /mnt/project-files/marv-ansigt/naer/).
+    Laid onto that roll, Marv's rings next to the lip line fold. Returns (k, ring, cut,
+    gaps): k the ring whose gap between its top and bottom point within band of the
+    border's mid x is smallest, ring its vertex ids in order (a closed loop), cut the
+    indices of the faces between the border and that ring, gaps the gap per ring."""
+    nb = _adjacency(len(verts), faces)
+    d = ring_distance(nb, border, max_rings)
+    cx = sum(verts[v][0] for v in border) / len(border)
+    best, gaps = None, []
+    for k in range(1, max_rings + 1):
+        cut = [fi for fi, f in enumerate(faces) if all(v in d and d[v] <= k for v in f)]
+        loops = [lp for lp in boundary_loops([faces[fi] for fi in cut])
+                 if all(d.get(v) == k for v in lp)]
+        if len(loops) != 1:
+            gaps.append(None)
+            continue
+        ring = loops[0]
+        mid = [verts[v] for v in ring if abs(verts[v][0] - cx) < band]
+        if len(mid) < 2:
+            gaps.append(None)
+            continue
+        top = max(mid, key=lambda p: p[1])
+        bot = min(mid, key=lambda p: p[1])
+        g = math.dist(top, bot)
+        gaps.append(g)
+        if best is None or g < best[3]:
+            best = (k, ring, cut, g)
+    if best is None:
+        raise ValueError("no ring around the lip border closes")
+    return best[0], best[1], best[2], gaps
+
+
+def folded_faces(verts, faces, which=None):
+    """Faces whose normal points more than 90 degrees from an edge neighbour's (a fold:
+    H090; overlapping_faces misses it when the folded faces do not cross)."""
+    nrm = [_poly_normal(verts, f) for f in faces]
+    edge = {}
+    for fi, f in enumerate(faces):
+        for k in range(len(f)):
+            a, b = f[k], f[(k + 1) % len(f)]
+            edge.setdefault((min(a, b), max(a, b)), []).append(fi)
+    out = set()
+    for fs in edge.values():
+        if len(fs) == 2 and sum(x * y for x, y in zip(nrm[fs[0]], nrm[fs[1]])) < 0.0:
+            out.update(fs)
+    if which is not None:
+        out &= set(which)
+    return sorted(out)
+
+
 # ---------------------------------------------------------------- the step
 
 def warp_reference(ref, targets, thin_plate):
@@ -496,6 +556,14 @@ def apply_reference(m, face, targets, *, thin_plate, loop_now, side_of, ref=None
     ref = ref or load_reference()
     R = warp_reference(ref, targets, thin_plate)
     rl = reference_loops(ref)
+    surf_faces = ref["faces"]
+    contact = None
+    if LIP_FROM_CONTACT:
+        k, ring, cut, gaps = lip_contact_ring(R, ref["faces"][:ref["face_polygons"]], rl["lip_line"])
+        contact = {"ring": k, "gap_mm": gaps[k - 1], "gaps_mm": gaps, "cut_faces": len(cut)}
+        rl["lip_line"] = ring
+        cut = set(cut)
+        surf_faces = [f for fi, f in enumerate(ref["faces"]) if fi not in cut]
     # step 2: Marv's loops onto the reference's
     src, dst = [], []
     loop_ids = set()
@@ -527,7 +595,7 @@ def apply_reference(m, face, targets, *, thin_plate, loop_now, side_of, ref=None
     neck_d = ring_distance(nb, neck_loop, NECK_FADE_RINGS) if neck_loop else {}
     eye_loops = [v for h in ("eye_hole_left", "eye_hole_right") for v in loop_now(m, m.tags[h])]
     eye_d = {} if EYE_LOOPS_FROM_REFERENCE else ring_distance(nb, eye_loops, EYE_FADE_RINGS)
-    S = Surface(R, ref["faces"])
+    S = Surface(R, surf_faces)
     # reference weights: 0 on the skull part, rising over FACE_FADE_RINGS from the outer border
     rnb = _adjacency(len(R), ref["faces"][:ref["face_polygons"]])
     rd = ring_distance(rnb, rl["outer"], FACE_FADE_RINGS)
@@ -541,7 +609,7 @@ def apply_reference(m, face, targets, *, thin_plate, loop_now, side_of, ref=None
         q, fi, d = hit if hit is not None else S.nearest(p, normal)
         if q is None:
             return p, 0.0, 0.0
-        poly = ref["faces"][fi]
+        poly = surf_faces[fi]
         w = sum(rw[v] for v in poly) / len(poly)
         return q, w, d
 
@@ -726,4 +794,4 @@ def apply_reference(m, face, targets, *, thin_plate, loop_now, side_of, ref=None
             "mouth_bag_vertices": len(bag), "lower_face_alpha": alpha,
             "overlap_back_off": back_off, "damped_vertices": len(damp),
             "eyeball_spline_pairs": eye_rounds, "symmetry_correction_mm": asym,
-            "alpha_tried": tried}
+            "alpha_tried": tried, "lip_contact": contact}

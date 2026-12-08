@@ -22,6 +22,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import face_core  # noqa: E402
+import face_ref_core  # noqa: E402
 
 
 def main(argv=None):
@@ -44,10 +45,14 @@ def main(argv=None):
                     help="Catmull-Clark passes over the cage (default face_core.FACE_LEVELS; 1 is Marv lab H088's control)")
     ap.add_argument("--arcs-whole-lower-face", action="store_true",
                     help="the arcs' back-off over the whole lower face, as H088 (Marv lab H089's control)")
+    ap.add_argument("--lip-at-border", action="store_true",
+                    help="lip line onto the reference's inner lip border, as H089 (Marv lab H090's control)")
     ap.add_argument("--swap", nargs=2, metavar=("A", "B"))
     a = ap.parse_args(argv)
     if a.arcs_whole_lower_face:
         face_core.ARC_BAND = False
+    if a.lip_at_border:
+        face_ref_core.LIP_FROM_CONTACT = False
     try:
         with open(a.face, encoding="utf-8") as fh:
             face = json.load(fh)

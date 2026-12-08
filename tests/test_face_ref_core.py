@@ -128,3 +128,33 @@ def test_the_eye_holes_stay_marvs_and_the_laid_skin_does_not_pass_through_itself
     ref = r["reference"]
     assert not fr.EYE_LOOPS_FROM_REFERENCE   # H087: the reference's eyeballs are 30 mm, Marv's 24
     assert ref["overlap_back_off"][-1] == 0
+
+
+def test_lip_contact_ring_is_where_the_reference_lips_meet():
+    # H090: ICT's lip border lies inside the mouth, 9 mm between the lips at the midline;
+    # rings further out the lips meet (about 1 mm, 2026-12-08 sections) and then part
+    # again over their fronts. Control: searched only 3 rings out, the gap stays wide.
+    ref = fr.load_reference()
+    faces = ref["faces"][:ref["face_polygons"]]
+    border = fr.reference_loops(ref)["lip_line"]
+    k, ring, cut, gaps = fr.lip_contact_ring(ref["verts"], faces, border)
+    assert gaps[0] > 5.0
+    assert gaps[k - 1] < 1.5
+    assert len(ring) == len(border)
+    assert gaps[-1] > gaps[k - 1] + 5.0      # parted again over the fronts
+    k3, _, _, g3 = fr.lip_contact_ring(ref["verts"], faces, border, max_rings=3)
+    assert g3[k3 - 1] > 3.0
+
+
+def test_folded_faces_finds_a_quad_turned_over_its_neighbour():
+    flat = [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0], [2, 0, 0], [2, 1, 0]]
+    faces = [[0, 1, 2, 3], [1, 4, 5, 2]]
+    assert fr.folded_faces(flat, faces) == []
+    folded = [list(p) for p in flat]
+    folded[4] = [0.2, 0, 0.3]       # the second quad turned back over the first, past 90 degrees
+    folded[5] = [0.2, 1, 0.3]
+    assert fr.folded_faces(folded, faces) == [0, 1]
+    bent = [list(p) for p in flat]
+    bent[4] = [1.5, 0, 0.8]         # bent 58 degrees: not a fold
+    bent[5] = [1.5, 1, 0.8]
+    assert fr.folded_faces(bent, faces) == []

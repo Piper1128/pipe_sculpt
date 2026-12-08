@@ -1220,7 +1220,26 @@ def build_head(face, *, fit=True, anchors=True, widen=True, swap_targets=None, n
             "inconsistent_edges_with_neck": inconsistent_edges(m),
             "flipped_faces_head_kept": flipped(before, face_normals(m)[:len(before)]),
         })
+    import face_ref_core  # noqa: PLC0415 -- see the reference step
+    report["folded_near_lips"] = len(folded_near_lips(m))
+    report["folded_faces"] = len(face_ref_core.folded_faces(m.verts, m.faces))
     return m, report
+
+
+LIP_FOLD_RINGS = 3         # H090: rings from the lip line, outside the bag, that the lips' fold count covers
+
+
+def folded_near_lips(m, rings=LIP_FOLD_RINGS):
+    """Folded faces (face_ref_core.folded_faces) with a vertex within rings of the lip line,
+    the mouth bag's faces left out (H090: the reference's rolled-in lips folded 62 / 86 of
+    them on H089's female / male, ICT itself 20 at its lip border)."""
+    import face_ref_core  # noqa: PLC0415 -- see the reference step
+    lip = _loop_now(m, m.tags["lip_line"])
+    bag = _side_of(m, _loop_now(m, m.tags["mouth_bag"]), lip) - set(lip)
+    nb = face_ref_core._adjacency(len(m.verts), m.faces)
+    d = face_ref_core.ring_distance(nb, lip, rings)
+    which = [fi for fi, f in enumerate(m.faces) if any(v in d for v in f) and not any(v in bag for v in f)]
+    return face_ref_core.folded_faces(m.verts, m.faces, which)
 
 
 ARC_BAND = True            # H089: the arcs' back-off only near their planes (False: H088's whole lower face)
