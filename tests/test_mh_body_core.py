@@ -109,3 +109,45 @@ def test_reference_cut_keeps_the_body_and_the_joint_centroids():
     v, f, j = ref.cut(verts, groups)
     assert len(v) == 4 and f == [[0, 1, 2, 3]]
     assert list(j) == ["neck"] and j["neck"] == pytest.approx([19 / 3, 17 / 3, 5])
+
+
+# ---------------------------------------------------------------- H094: the neck's seam
+
+def _ring(r, n=16, y=0.0):
+    import numpy as np
+    return np.array([[r * math.cos(2 * math.pi * k / n), y, r * math.sin(2 * math.pi * k / n)] for k in range(n)])
+
+
+def test_on_polygon_meets_the_ring_on_each_ray():
+    import numpy as np
+    R = _ring(40.0, n=64)
+    u, v = mb.frame([0, 1.0, 0])
+    for a in (0.0, 1.0, 2.5, -2.0):
+        p = mb._on_polygon(R, R.mean(0), u, v, a)
+        assert abs(np.linalg.norm(p - R.mean(0)) - 40.0) < 0.3   # a 64-gon of radius 40
+
+
+def test_neck_gap_reads_the_distance_between_two_sections():
+    import numpy as np
+    V, F = _tube(50.0, -10.0, 10.0, n=48)
+    ring = _ring(50.0, n=48)
+    assert mb.neck_gap(np.array(V), F, ring, [0, 0, 0], [0, 1.0, 0])[0] < 0.01
+    # control: the opening 5 mm smaller leaves a 5 mm gap
+    assert abs(mb.neck_gap(np.array(V), F, _ring(45.0, n=48), [0, 0, 0], [0, 1.0, 0])[0] - 5.0) < 0.1
+    off = mb.neck_offset(np.array(V), F, ring + [0, 0, 7.0], [0, 0, 0], [0, 1.0, 0])
+    assert abs(off[2] - 7.0) < 0.1
+
+
+def test_junction_plane_holds_the_x_axis_and_points_up():
+    p0, n = mb.junction_plane({"throat": [0, 1460.0, 44.0], "nape": [0, 1555.0, -64.0]})
+    assert abs(n[0]) < 1e-12 and n[1] > 0
+    assert abs((([0, 1555.0, -64.0] - p0) @ n)) < 1e-9
+
+
+def test_marv_groups_take_the_nearest_bone():
+    joints = [{"name": "Hips", "center": [0, 0, 0], "parent": None, "tail": [0, 100, 0]},
+              {"name": "LeftUpperLeg", "center": [-50, 0, 0], "parent": "Hips", "tail": None},
+              {"name": "LeftLowerLeg", "center": [-50, -400, 0], "parent": "LeftUpperLeg", "tail": [-50, -800, 0]}]
+    V = [[0, 50, 0], [1, 50, 0], [0, 51, 0], [-50, -200, 0], [-49, -200, 0], [-50, -199, 0]]
+    F = [[0, 1, 2], [3, 4, 5]]
+    assert mb.marv_groups(V, F, joints) == ["Hips", "LeftUpperLeg"]

@@ -103,3 +103,20 @@ def test_clip_leaves_no_sliver_and_no_double_on_the_plane():
     edges0 = {(min(a, b), max(a, b)) for g in f0 for a, b in zip(g, g[1:] + g[:1])}
     short = min(math.dist(v0[a], v0[b]) for a, b in edges0)
     assert len(v0) > len(verts) and short < 0.5 + 1e-9
+
+
+def test_neck_cut_only_keeps_the_opening_on_the_plane(face, ref):
+    """H094: --neck-cut-only, the opening as the junction plane cuts ICT (no move onto Marv's
+    frustum); control: the H092 cut moves it."""
+    import face_core as fc
+    v, f, rep = fi.build(face, ref=ref, neck=True, neck_onto_frustum=False)
+    n = face["neck"]
+    T, B = n["throat"], n["nape"]
+    nn = [0.0, -(B[2] - T[2]), B[1] - T[1]]
+    ln = math.sqrt(sum(x * x for x in nn))
+    on = [p for p in v if abs(sum((p[k] - T[k]) * nn[k] for k in range(3)) / ln) < 1e-6]
+    assert rep["neck"]["opening_max_move_mm"] == 0.0 and rep["neck"]["neck_rings"] == 0
+    assert len(on) >= rep["neck"]["opening_vertices"]   # (snapped vertices off the opening lie there too)
+    assert rep["mesh"]["borders"] == 3 and rep["inconsistent_edges"] == 0
+    v2, f2, rep2 = fi.build(face, ref=ref, neck=True)
+    assert rep2["neck"]["opening_max_move_mm"] > 1.0
