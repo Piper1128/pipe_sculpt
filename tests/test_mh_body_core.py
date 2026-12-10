@@ -111,6 +111,34 @@ def test_reference_cut_keeps_the_body_and_the_joint_centroids():
     assert list(j) == ["neck"] and j["neck"] == pytest.approx([19 / 3, 17 / 3, 5])
 
 
+
+# ---------------------------------------------------------------- H101: MakeHuman's macro targets
+
+def test_macro_weights_split_as_makehuman_and_sum_to_one():
+    ref = _tool("mh_reference")
+    w = ref.macro_weights(1.0, 0.5, 0.5)
+    assert w["caucasian-male-young.target"] == pytest.approx(1 / 3)
+    assert w["universal-male-young-averagemuscle-averageweight.target"] == pytest.approx(1.0)
+    assert not any("female" in k for k in w)
+    w = ref.macro_weights(0.0, 0.75, 0.5)
+    assert w["universal-female-young-maxmuscle-averageweight.target"] == pytest.approx(0.5)
+    assert w["universal-female-young-averagemuscle-averageweight.target"] == pytest.approx(0.5)
+    for g in (0.0, 0.3, 1.0):
+        w = ref.macro_weights(g, 0.2, 0.9)
+        assert sum(v for k, v in w.items() if k.startswith("universal")) == pytest.approx(1.0)
+
+
+def test_keep_hands_gives_the_hand_its_wrists_move():
+    ref = _tool("mh_reference")
+    # forearm along +x: elbow at x 0, wrist at x 3 (dm); a hand vertex at x 4, an arm vertex at x 1
+    base = [[0, 0, 0], [3, 0, 0], [4, 0, 0], [1, 0, 0], [0, 0, 9], [3, 0, 9]]
+    groups = {"joint-l-elbow": [[0]], "joint-l-hand": [[1]], "joint-r-elbow": [[4]], "joint-r-hand": [[5]]}
+    moved = [[0, 0, 0], [3, 1, 0], [4, 5, 0], [1, 2, 0], [0, 0, 9], [3, 0, 9]]
+    out, count = ref.keep_hands(base, moved, groups)
+    assert out[2] == pytest.approx([4, 1, 0])   # the hand rides the wrist, not its own +5
+    assert out[3] == pytest.approx([1, 2, 0])   # the forearm keeps its own move
+    assert count["l"] == 2                       # wrist and hand
+
 # ---------------------------------------------------------------- H094: the neck's seam
 
 def _ring(r, n=16, y=0.0):
