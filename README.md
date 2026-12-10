@@ -454,6 +454,21 @@ H100 (supported): `marv_to_unity.py --face-shapes-neck-carry 60` (the default wi
 of the opening the move of its 3 nearest opening vertices, fading to 0 at 60 mm: no face
 turned on the body's side in any shape (without it, jawOpen turns 63), and `ict_head.py`
 no longer fades (`--expr-neck-fade` defaults to 0).
+H101 (refuted on the female's seam): `mh_reference.py --targets DIR --gender G [--muscle M
+--weight W]` adds MakeHuman 1.1's macro targets (macrodetails, CC0; weighted as apps/human.py,
+young, each race 1/3) to base.obj before the cut and records them with their sha256 in
+`joints.json`'s `macro`; each hand keeps its bare shape and rides its wrist (`keep_hands`,
+`--no-keep-hands` is the control: the fingers cross). `mh_body.py --untangle N
+--untangle-refit R` relaxes faces passing through each other below the seam band
+(`untangle_core`) and fits the sections again, in up to N cycles; the report's
+`overlaps_kept_final` counts what is left. Both bodies, muscle and weight 0.5: girths within
+0.054 %, crotch 0.0 %, 0 crossings below the band (without untangle 10 / 13), median 10 / 12
+mm from the bare body; but the female's FBX has 14 body-head pairs at the seam against the
+bare body's 6. Muscle 0.75 makes the male's section fit diverge (5.7 %).
+H102 (supported): `mh_body.py --subdivide N` applies Blender's subdivision surface N levels
+after the bone map and before the fit, so the fit takes out the shrinking: 53 512 quads at
+1, girths within 0.046 %, seam folds over 30 deg 0. `marv_to_unity` needs `--target-faces
+60000` or it retopologises the fine body back to 22 000 faces.
 Nose, mouth and eye depth and every blendshape's size have no ANSUR II dimension; they are assumed.
 
 Marv's example files (`joints-male.json`, `joints-female.json`, marv 703fd3f; up +Y,
