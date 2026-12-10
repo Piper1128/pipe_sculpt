@@ -40,6 +40,30 @@ def overlaps(verts, faces):
     return sum(1 for a, b in tree.overlap(tree) if a < b and not set(faces[a]) & set(faces[b]))
 
 
+def crossing_corners(verts, faces, keep=None):
+    """Corners of the face pairs passing through each other (sharing no vertex); with `keep`,
+    only pairs whose two faces are both in it (face indices)."""
+    from mathutils.bvhtree import BVHTree
+    tree = BVHTree.FromPolygons([tuple(p) for p in verts], faces)
+    out = set()
+    for a, b in tree.overlap(tree):
+        if a < b and not set(faces[a]) & set(faces[b]) and (keep is None or (a in keep and b in keep)):
+            out.update(faces[a])
+            out.update(faces[b])
+    return out
+
+
+def untangle_crossings(verts, faces, keep=None):
+    """H101: the faces passing through each other relaxed apart in place (PipeSculpt
+    untangle_core, its region grown by rings; no source to project back on, so a corner
+    stays where the relaxation puts it). Returns the vertices and untangle's log."""
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    import untangle_core as uc
+    edges = sorted({(min(a, b), max(a, b)) for f in faces for a, b in zip(f, f[1:] + f[:1])})
+    coords, log = uc.untangle(verts, edges, lambda c: crossing_corners(c, faces, keep), lambda q: q)
+    return [list(c) for c in coords], log
+
+
 def pose(V, F, J, arms_deg, legs_deg, clav_share, fingers=True):
     """Step 1: MakeHuman's body (mm, its frame) posed as Marv; posed vertices, weights by
     bone, unweighted count and the joints carried by their bones."""
@@ -160,6 +184,11 @@ def main():
                          "(male: 0, 38.8, -44.2 mm; seam bend 127 deg, so off by default)")
     ap.add_argument("--face", help="H094: marv.face/1 (the junction plane through throat and nape)")
     ap.add_argument("--clav-share", type=float, default=mb.CLAV_SHARE)
+    ap.add_argument("--untangle", type=int, default=0, metavar="N",
+                    help="H101: up to N cycles of relaxing faces that pass through each other after the fit "
+                         "(with --neck-head, only below the seam band: the body's head is cut away); 0 = off")
+    ap.add_argument("--untangle-refit", type=int, default=0, metavar="N",
+                    help="after each untangle cycle, N more rounds of the section fit (0 = none)")
     ap.add_argument("--no-finger-bones", action="store_true",
                     help="H095 control: the hand carries MakeHuman's fingers whole (H093, H094)")
     a = ap.parse_args(args_after_dashes())
@@ -224,6 +253,30 @@ def main():
         kept = [f for f in Fm if all(sum((Vf[i][k] - q[k]) * n0[k] for k in range(3)) < 0 for i in f)]
         rep["overlaps_kept"] = overlaps(Vf, kept)
         rep["kept_faces"] = len(kept)
+    if a.untangle:
+        keep = None
+        if neck is not None:
+            q = p0 - a.seam_band * n0
+            keep = {i for i, f in enumerate(Fm)
+                    if all(sum((Vf[j][k] - q[k]) * n0[k] for k in range(3)) < 0 for j in f)}
+        rep["overlaps_before_untangle"] = overlaps(Vf, Fm)
+        rep["untangle"] = []
+        for cycle in range(a.untangle):
+            Vf, ulog = untangle_crossings(Vf, Fm, keep)
+            c = {"untangle": ulog}
+            if a.untangle_refit:
+                # the relaxation moves the measured sections; fit them again from the untangled mesh
+                Vf, rr = mb.fit_sections(Vf, Fm, MJ, Q, a.untangle_refit, dense=not a.no_dense,
+                                         crotch_r=a.crotch_r, log=lambda s: print(s, flush=True), neck=neck)
+                c["refit_rounds"] = [round(x, 5) for x in rr]
+            c["crossing_corners"] = len(crossing_corners(Vf, Fm, keep))
+            rep["untangle"].append(c)
+            print("untangle cycle %d: %d crossing corners left" % (cycle, c["crossing_corners"]), flush=True)
+            if not c["crossing_corners"]:
+                break
+    if neck is not None:
+        # the kept faces' crossings as the body leaves (after any untangle; H101)
+        rep["overlaps_kept_final"] = overlaps(Vf, kept)
     m = mb.measure(Vf, Fm, MJ, Q)
     rep["after"] = table(m)
     rep["rounds_worst_girth"] = [round(x, 5) for x in rounds]
