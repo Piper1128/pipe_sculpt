@@ -64,6 +64,27 @@ def untangle_crossings(verts, faces, keep=None):
     return [list(c) for c in coords], log
 
 
+def subdivide(verts, faces, levels):
+    """H102: Catmull-Clark `levels` times (Blender's subdivision surface, applied); the
+    vertices and quads of the result."""
+    import bpy
+    me = bpy.data.meshes.new("sub")
+    me.from_pydata([tuple(p) for p in verts], [], [list(f) for f in faces])
+    ob = bpy.data.objects.new("sub", me)
+    bpy.context.scene.collection.objects.link(ob)
+    md = ob.modifiers.new("cc", "SUBSURF")
+    md.levels = md.render_levels = levels
+    dg = bpy.context.evaluated_depsgraph_get()
+    ev = ob.evaluated_get(dg)
+    m2 = ev.to_mesh()
+    V = [list(v.co) for v in m2.vertices]
+    F = [list(p.vertices) for p in m2.polygons]
+    ev.to_mesh_clear()
+    bpy.data.objects.remove(ob)
+    bpy.data.meshes.remove(me)
+    return V, F
+
+
 def pose(V, F, J, arms_deg, legs_deg, clav_share, fingers=True):
     """Step 1: MakeHuman's body (mm, its frame) posed as Marv; posed vertices, weights by
     bone, unweighted count and the joints carried by their bones."""
@@ -189,6 +210,8 @@ def main():
                          "(with --neck-head, only below the seam band: the body's head is cut away); 0 = off")
     ap.add_argument("--untangle-refit", type=int, default=0, metavar="N",
                     help="after each untangle cycle, N more rounds of the section fit (0 = none)")
+    ap.add_argument("--subdivide", type=int, default=0, metavar="N",
+                    help="H102: Catmull-Clark N levels after the bone map, before the fit (0 = none)")
     ap.add_argument("--no-finger-bones", action="store_true",
                     help="H095 control: the hand carries MakeHuman's fingers whole (H093, H094)")
     a = ap.parse_args(args_after_dashes())
@@ -227,6 +250,9 @@ def main():
     Vj, _ = mb.bone_map(list(Vm) + pts, list(W) + ws, JPm, MJ, Q["foot_length"], crotch)
     err = sorted(math.dist(p, q) for p, q in zip(Vj[len(Vm):], want))
     rep["finger_joint_error_mm"] = [round(err[-1], 2), round(err[len(err) // 2], 2)]
+    if a.subdivide:
+        Vb, Fm = subdivide(Vb, Fm, a.subdivide)
+        rep["subdivided"] = {"levels": a.subdivide, "verts": len(Vb), "faces": len(Fm)}
     rep["before"] = table(mb.measure(Vb, Fm, MJ, Q))
     neck = None
     if a.neck_head:
