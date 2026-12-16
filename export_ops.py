@@ -184,6 +184,10 @@ class PIPESCULPT_OT_export_unity_fbx(Operator, ExportHelper):
                 bake_anim=self.bake_anim,
                 bake_anim_use_all_bones=True,
                 bake_anim_use_nla_strips=False,
+                # Every baked frame kept: the default 1.0 drops keys it judges redundant, which
+                # moved Hreyfa's prone_crawl hands up to 3.6 mm after re-import (measured
+                # 2026-12-16, tools/hr_clip_to_fbx.py); 0.0 keeps 13 clips within 0.011 mm.
+                bake_anim_simplify_factor=0.0,
                 bake_anim_use_all_actions=False,
                 path_mode='COPY',
                 embed_textures=False,
