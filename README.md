@@ -534,7 +534,31 @@ lives in `anim_core.py` / `picker_core.py` / `clip_core.py` / `layer_core.py` /
 - **Export FBX (Unity)** — two axis modes: **Baked** (default; no Unity tweak,
   best for static/bind-pose) and **Declared** (needs *Bake Axis Conversion = ON*
   in Unity; keeps animation curves aligned). MikkTSpace tangents, deform-only
-  bones, optional sticky Triangulate.
+  bones, optional sticky Triangulate. With *Bake Animation* every frame is kept
+  (`bake_anim_simplify_factor` 0; the exporter's default 1.0 moved Hreyfa's
+  prone_crawl hands up to 3.6 mm, measured 2026-12-16).
+- **Hreyfa clips → animated FBX** (`tools/hr_clip_to_fbx.py`, core
+  `hreyfa_clip_core.py`) — reads Hreyfa's hr.clip/1 (its HR-000 D-000.4: the road
+  to Unity is a baked FBX through PipeSculpt), keys it on a rig whose rest is the
+  clip's skeleton, exports with *Export FBX (Unity)* and checks the file by
+  re-import against the clip's forward kinematics:
+
+  ```bash
+  python tools/marv_to_unity.py male_1755.json rig.fbx --box-mesh 40
+  python tools/hr_clip_to_fbx.py rig.fbx male_1755.json prone_crawl.json [...] --out-dir out/
+  ```
+
+  Exit 0 = every bone head, every frame, within 1 mm after re-import; 1 = off;
+  2 = could not run. Measured 2026-12-16 (bpy 5.1.2, Hreyfa's 13 clips):
+  keyed ≤ 0.001 mm, re-imported ≤ 0.011 mm. Refused: a rig with another rest
+  pose (Marv's MH FBX: foot.L 284 mm off, exit 2) and a joints file whose md5
+  is not the clip's. Seen red: the clip-to-Blender frame change left out
+  (849 mm), the closing loop key left out, simplify back at 1.0 (3.6 mm).
+  The root's translation goes on the unmapped `root` bone, since `pelvis` is
+  connected to it and Blender ignores a connected bone's location (keying
+  `pelvis.location` left the hips 437 mm off). ⚠ The check re-imports with
+  Blender's own FBX reader, which shares the exporter's conventions; whether
+  Unity reads the same pose is not checked here. Armature only, no mesh.
 - **Validate Unity** — checks the mesh + rig against Unity Humanoid
   requirements (bone names/hierarchy, scale, applied transforms, skin weights,
   UVs) and reports everything to fix *before* you export.
