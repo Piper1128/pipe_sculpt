@@ -556,9 +556,11 @@ lives in `anim_core.py` / `picker_core.py` / `clip_core.py` / `layer_core.py` /
   (849 mm), the closing loop key left out, simplify back at 1.0 (3.6 mm).
   The root's translation goes on the unmapped `root` bone, since `pelvis` is
   connected to it and Blender ignores a connected bone's location (keying
-  `pelvis.location` left the hips 437 mm off). ⚠ The check re-imports with
-  Blender's own FBX reader, which shares the exporter's conventions; whether
-  Unity reads the same pose is not checked here. Armature only, no mesh.
+  `pelvis.location` left the hips 437 mm off). The check here re-imports with
+  Blender's own FBX reader; Unity was measured separately (Unity queue,
+  2026-12-16): foot minus hips on the raw rig within 0.007 mm of the clip with
+  the importer's animation compression Off. Unity's default Keyframe Reduction
+  moves the feet up to 3.2 mm. Armature only, no mesh.
 - **Validate Unity** — checks the mesh + rig against Unity Humanoid
   requirements (bone names/hierarchy, scale, applied transforms, skin weights,
   UVs) and reports everything to fix *before* you export.
