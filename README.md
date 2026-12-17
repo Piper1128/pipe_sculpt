@@ -582,6 +582,11 @@ lives in `anim_core.py` / `picker_core.py` / `clip_core.py` / `layer_core.py` /
   0.0005 mm. Seen red: keys left unposed (295 mm), feet turned with the legs
   (20°), `--tol-mm 0.5`. 13 clips on the result re-import within 0.71 mm of
   Hreyfa's FK (the bone lengths); with the body each clip is ~18 MB.
+  In Unity (queue, 2026-12-17) the armature-only clips play on that rig when
+  imported with **Preserve Hierarchy**, **Animation Compression Off** and
+  **Copy From Other Avatar** = the rig's: Generic 0.571 mm, Humanoid 0.572 mm.
+  Without Preserve Hierarchy Unity folds the clip's single root node into the
+  file's root, and 10 of 540 curves bind.
 - **Validate Unity** — checks the mesh + rig against Unity Humanoid
   requirements (bone names/hierarchy, scale, applied transforms, skin weights,
   UVs) and reports everything to fix *before* you export.
