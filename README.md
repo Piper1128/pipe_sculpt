@@ -560,7 +560,28 @@ lives in `anim_core.py` / `picker_core.py` / `clip_core.py` / `layer_core.py` /
   Blender's own FBX reader; Unity was measured separately (Unity queue,
   2026-12-16): foot minus hips on the raw rig within 0.007 mm of the clip with
   the importer's animation compression Off. Unity's default Keyframe Reduction
-  moves the feet up to 3.2 mm. Armature only, no mesh.
+  moves the feet up to 3.2 mm. Armature only by default; `--keep-mesh` exports
+  the rig's meshes with each clip.
+- **Straighten a turned-out body** (`tools/straighten_rest.py`) — Marv's MH body
+  is rigged in Marv's `turned_out` rest (legs 20°, arms 12° out, body lowered);
+  Hreyfa's clips are relative to the straight rest of the joints file. The tool
+  poses the armature onto the joints (the top bone lifts the hips, each limb bone
+  takes the shortest turn to its child, the feet keep their orientation), writes
+  the posed mesh and every shape key by the armature modifier's linear blend, and
+  applies the pose as rest:
+
+  ```bash
+  python tools/straighten_rest.py marv-male-mh.fbx male_1755.json rig_mh.fbx
+  python tools/hr_clip_to_fbx.py rig_mh.fbx male_1755.json clip.json --keep-mesh --out-dir out/
+  ```
+
+  Measured 2026-12-16/17 (marv-male-mh.fbx 09276479…, bpy 5.1.2): turns 20.000° and
+  12.000° (Marv's own numbers, not given to the tool), heads within 0.57 mm of
+  male_1755 (the MH bones are up to 0.3 mm longer), blend vs Blender's evaluated
+  mesh 0.0002 mm, the new rest vs the posed mesh 0.0004 mm, 12 sampled shape keys
+  0.0005 mm. Seen red: keys left unposed (295 mm), feet turned with the legs
+  (20°), `--tol-mm 0.5`. 13 clips on the result re-import within 0.71 mm of
+  Hreyfa's FK (the bone lengths); with the body each clip is ~18 MB.
 - **Validate Unity** — checks the mesh + rig against Unity Humanoid
   requirements (bone names/hierarchy, scale, applied transforms, skin weights,
   UVs) and reports everything to fix *before* you export.

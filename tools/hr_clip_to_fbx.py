@@ -16,7 +16,7 @@ tools/marv_to_unity.py JOINTS.json rig.fbx --box-mesh 40). A rig with another
 rest pose is refused: the clip's rotations are relative to ITS rest, and on a
 rig with spread legs the same numbers make another pose.
 
-Output: one FBX per clip, <out-dir>/<clip name>.fbx, armature only (no mesh),
+Output: one FBX per clip, <out-dir>/<clip name>.fbx, armature only (--keep-mesh: with the rig's meshes),
 frames 0..N-1 keyed and, for a looping clip, frame N keyed equal to frame 0.
 
 Exit 0 = every clip exported and re-imported within --tol-mm; 1 = a clip came
@@ -46,6 +46,8 @@ def _args():
     p.add_argument("--out-dir", required=True)
     p.add_argument("--tol-mm", type=float, default=1.0)
     p.add_argument("--rest-tol-mm", type=float, default=1.0)
+    p.add_argument("--keep-mesh", action="store_true",
+                   help="export the rig's meshes with the animation (default: armature only)")
     p.add_argument("--report", default="")
     return p.parse_args(argv)
 
@@ -101,9 +103,11 @@ def _bake(bpy, hc, mic, args, joints, clip, clip_path, report_clip):
     names = {n: mic.UNITY_TO_PIPESCULPT.get(n) for n in joints}
 
     bpy.ops.import_scene.fbx(filepath=args.rig)
-    for o in [o for o in bpy.data.objects if o.type != 'ARMATURE']:
+    keep = {'ARMATURE', 'MESH'} if args.keep_mesh else {'ARMATURE'}
+    for o in [o for o in bpy.data.objects if o.type not in keep]:
         bpy.data.objects.remove(o, do_unlink=True)
     arm = _armature(bpy)
+    report_clip["meshes"] = sorted(o.name for o in bpy.data.objects if o.type == 'MESH')
     bones = arm.data.bones
     missing = sorted(f"{u} -> {p}" for u, p in names.items() if p is None or p not in bones)
     if missing:
@@ -173,7 +177,8 @@ def _bake(bpy, hc, mic, args, joints, clip, clip_path, report_clip):
 
     out = os.path.join(args.out_dir, clip["name"] + ".fbx")
     bpy.ops.object.select_all(action='DESELECT')
-    arm.select_set(True)
+    for o in bpy.data.objects:
+        o.select_set(True)
     bpy.context.view_layer.objects.active = arm
     result = bpy.ops.pipe_sculpt.export_unity_fbx(filepath=out, bake_anim=True, only_selected=True)
     if result != {'FINISHED'}:
