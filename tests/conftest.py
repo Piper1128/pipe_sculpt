@@ -51,3 +51,4 @@ _load_module_by_path('pose_library_core', 'pose_library_core.py')
 _load_module_by_path('pose_io_core', 'pose_io_core.py')
 # hreyfa_clip_core is standalone (reads Hreyfa's hr.clip/1; no other core module).
 _load_module_by_path('hreyfa_clip_core', 'hreyfa_clip_core.py')
+_load_module_by_path('contact_core', 'contact_core.py')
