@@ -587,6 +587,35 @@ lives in `anim_core.py` / `picker_core.py` / `clip_core.py` / `layer_core.py` /
   **Copy From Other Avatar** = the rig's: Generic 0.571 mm, Humanoid 0.572 mm.
   Without Preserve Hierarchy Unity folds the clip's single root node into the
   file's root, and 10 of 540 curves bind.
+- **Body variants with the vertex order kept** (`tools/body_variant.py`,
+  `tools/same_order.py`) — a thin or heavy version of a finished Marv MH body FBX.
+  The chain cannot make one: run with other MakeHuman macros it changes the vertex
+  order (Blender's subdivision returns the faces in another order, and
+  `marv_to_unity` splits Arms/Body/Head by geometry: 18 024/18 578/13 495 vertices
+  against 16 950/19 250/13 547), and `mh_body`'s girth fit diverged on both
+  variants tried (worst girth 2.5 % in round 3, then 90 % and 918 %). So
+  `body_variant` moves the finished file's vertices by MakeHuman's own displacement:
+  the variant reference minus the average one, both carried by `mh_body
+  --iterations 0` without `--untangle` (no fit), matched to the fitted body by
+  position and faded to 0 towards the head (60 mm, assumed). Every shape key gets
+  the same move; weights, bones and the order are not touched; normals smooth.
+  `same_order` reads two FBXs and requires, per mesh, the same counts, identical
+  polygon vertex indices, vertex groups and shape keys.
+
+  ```bash
+  python tools/body_variant.py marv-male-mh.fbx thin.fbx --fit body.obj --base raw_avg.obj \
+      --variant raw_thin.obj --joints joints-male.json --quantities quantities.json
+  python tools/same_order.py marv-male-mh.fbx thin.fbx
+  ```
+
+  Measured 2026-12-26 on marv-male-mh.fbx 09276479… (bpy 5.1.2): the chain at
+  b1b1396 gives that file back within 0.00 mm in all three meshes; a zero
+  displacement gives it back within 0.00 mm with the trunk's girths at ANSUR's
+  (chest 1058.7, waist 940.6, buttock 1019.5 mm). Weight 0.0 / 0.8 (muscle 0.5):
+  chest 1054.3 / 1074.8, waist 892.7 / 1005.6, buttock 962.0 / 1050.1 mm; largest
+  move 23.9 / 16.4 mm; `same_order` holds for both. Seen red: the reference with
+  the Body's vertices reversed by Blender's `sort_elements` (exit 1). Weight 1.0
+  cannot run: `mh_body` finds no crotch point.
 - **Validate Unity** — checks the mesh + rig against Unity Humanoid
   requirements (bone names/hierarchy, scale, applied transforms, skin weights,
   UVs) and reports everything to fix *before* you export.
