@@ -97,6 +97,33 @@ def _worst_head(bpy, hc, joints, clip, arm, m, s, names, first, last):
     return worst, where
 
 
+# Points in the prop's own axes (clip unit, mm) whose landing is compared: the
+# origin and one metre along each axis, so a rotation error shows as mm.
+_PROP_PROBES = ((0.0, 0.0, 0.0), (1000.0, 0.0, 0.0), (0.0, 1000.0, 0.0), (0.0, 0.0, 1000.0))
+
+
+def _worst_prop(bpy, hc, clip, arm, m, s, first, last):
+    """Worst distance (mm) between where the posed prop bones put the probe
+    points (bone frame: s*M*x, as hc.prop_pose defines it) and s*M*(the clip's
+    prop_point), over frames 0..last."""
+    import mathutils
+    n = len(clip["rotations"])
+    scene = bpy.context.scene
+    worst, where = 0.0, None
+    for f in range(last + 1):
+        scene.frame_set(first + f)
+        for pr in clip["props"]:
+            mat = arm.matrix_world @ arm.pose.bones[pr["name"]].matrix
+            for x in _PROP_PROBES:
+                bx = mathutils.Vector(tuple(s * c for c in hc._apply(m, x)))
+                got = mat @ bx
+                want = tuple(s * c for c in hc._apply(m, hc.prop_point(pr, f % n, x)))
+                d = max(abs(got[i] - want[i]) for i in range(3)) * 1000.0
+                if d > worst:
+                    worst, where = d, [f, pr["name"], list(x)]
+    return worst, where
+
+
 def _bake(bpy, hc, mic, args, joints, clip, clip_path, report_clip):
     m = mic.axis_matrix(clip["up"], clip["forward"], clip["right"])
     s = 0.001 if clip["unit"] == "mm" else 1.0
@@ -112,6 +139,28 @@ def _bake(bpy, hc, mic, args, joints, clip, clip_path, report_clip):
     missing = sorted(f"{u} -> {p}" for u, p in names.items() if p is None or p not in bones)
     if missing:
         raise CannotRun(f"rig lacks bones for the joints file: {missing}")
+
+    # Props (Hreyfa 7098436; the game thread's choice 2026-12-26): one
+    # parentless bone per prop, rest = identity (head at the origin, tail
+    # along +Y, roll 0), so the pose IS the prop's world transform
+    # (hc.prop_pose). A rig that already has the name is refused. Done before
+    # anything holds a bone: an edit-mode round trip invalidates Bone
+    # references (measured 2026-12-26: a root bone held across it keyed the
+    # hips up to 5.8 mm off).
+    if clip["props"]:
+        clash = [pr["name"] for pr in clip["props"] if pr["name"] in bones]
+        if clash:
+            raise CannotRun(f"the rig already has bones named {clash}")
+        bpy.context.view_layer.objects.active = arm
+        bpy.ops.object.mode_set(mode='EDIT')
+        for pr in clip["props"]:
+            eb = arm.data.edit_bones.new(pr["name"])
+            eb.head, eb.tail, eb.roll = (0.0, 0.0, 0.0), (0.0, 0.1, 0.0), 0.0
+            eb.parent = None
+            eb.use_deform = True  # export_unity_fbx writes deform bones only
+        bpy.ops.object.mode_set(mode='OBJECT')
+        bones = arm.data.bones
+        report_clip["props"] = [pr["name"] for pr in clip["props"]]
 
     # The rest check: the rig's rest heads must be the joints' centres.
     worst_rest, worst_name = 0.0, ""
@@ -147,6 +196,7 @@ def _bake(bpy, hc, mic, args, joints, clip, clip_path, report_clip):
             raise CannotRun(f"{root_bone.name} is connected to {loc_bone.name}, which is not a free top bone")
     report_clip["translation_bone"] = loc_bone.name
 
+
     scene = bpy.context.scene
     scene.render.fps = int(round(clip["fps"]))
     scene.render.fps_base = scene.render.fps / clip["fps"]
@@ -170,10 +220,19 @@ def _bake(bpy, hc, mic, args, joints, clip, clip_path, report_clip):
         pb = arm.pose.bones[loc_bone.name]
         pb.location = hc.hips_location(clip["root"][src], joints[root_u]["center"], m, s, rest_rot[pb.name])
         pb.keyframe_insert("location", frame=f)
+        for pr in clip["props"]:
+            pp = arm.pose.bones[pr["name"]]
+            pp.rotation_mode = 'QUATERNION'
+            pp.location, pp.rotation_quaternion = hc.prop_pose(pr["position"][src], pr["rotation"][src], m, s)
+            pp.keyframe_insert("location", frame=f)
+            pp.keyframe_insert("rotation_quaternion", frame=f)
     arm.animation_data.action.name = clip["name"]
     # Before export: the keyed scene itself, so an error localises to keying or to the file.
     rc_worst = _worst_head(bpy, hc, joints, clip, arm, m, s, names, 0, last)
     report_clip["keyed_worst_mm"], report_clip["keyed_worst_at"] = round(rc_worst[0], 4), rc_worst[1]
+    if clip["props"]:
+        pw = _worst_prop(bpy, hc, clip, arm, m, s, 0, last)
+        report_clip["keyed_prop_worst_mm"], report_clip["keyed_prop_worst_at"] = round(pw[0], 4), pw[1]
 
     out = os.path.join(args.out_dir, clip["name"] + ".fbx")
     bpy.ops.object.select_all(action='DESELECT')
@@ -205,7 +264,16 @@ def _verify(bpy, hc, args, joints, clip, out, m, s, names, report_clip):
     report_clip["reimport_worst_mm"] = round(worst, 4)
     report_clip["reimport_worst_at"] = where
     report_clip["reimport_frames"] = last + 1
-    return worst <= args.tol_mm and (hi - lo) == last
+    good = worst <= args.tol_mm and (hi - lo) == last
+    if clip["props"]:
+        missing = [pr["name"] for pr in clip["props"] if pr["name"] not in arm.pose.bones]
+        if missing:
+            report_clip["reimport_props_missing"] = missing
+            return False
+        pw, pat = _worst_prop(bpy, hc, clip, arm, m, s, int(lo), last)
+        report_clip["reimport_prop_worst_mm"], report_clip["reimport_prop_worst_at"] = round(pw, 4), pat
+        good = good and pw <= args.tol_mm
+    return good
 
 
 def _run(args, report):

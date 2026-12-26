@@ -96,11 +96,33 @@ def parse_clip(doc: dict) -> dict:
     skel = doc["skeleton"]
     if not isinstance(skel, dict) or skel.get("schema") != "marv.joints/1" or "md5" not in skel:
         raise ClipError("'skeleton' must name a marv.joints/1 file and its md5")
+    props = []
+    if "props" in doc:  # optional (Hreyfa 7098436): hand-held objects as top-level bones
+        if not isinstance(doc["props"], list):
+            raise ClipError("'props' must be a list")
+        seen = set(bones)
+        for k, pr in enumerate(doc["props"]):
+            if not isinstance(pr, dict) or not isinstance(pr.get("name"), str) or not isinstance(pr.get("frames"), list):
+                raise ClipError(f"'props'[{k}] must have a name and frames")
+            name = pr["name"]
+            if name in seen:
+                raise ClipError(f"'props' name {name!r} is a bone's or another prop's")
+            seen.add(name)
+            if len(pr["frames"]) != len(root):
+                raise ClipError(f"'props' {name!r} has {len(pr['frames'])} frames, the clip {len(root)}")
+            pos, rq = [], []
+            for f, fr in enumerate(pr["frames"]):
+                if not isinstance(fr, list) or len(fr) != 2:
+                    raise ClipError(f"'props' {name!r} frame {f} must be [[x, y, z], [w, x, y, z]]")
+                pos.append(_vec(fr[0], f"props {name} frame {f} position"))
+                rq.append(_quat(fr[1], f"props {name} frame {f} rotation"))
+            props.append({"name": name, "position": pos, "rotation": rq})
     return {
         "name": str(doc["name"]), "fps": float(fps), "loop": bool(doc["loop"]),
         "unit": doc["unit"], "up": doc["up"], "forward": doc["forward"], "right": doc["right"],
         "skeleton_md5": str(skel["md5"]), "bones": list(bones),
         "root": [_vec(p, f"root[{f}]") for f, p in enumerate(root)], "rotations": frames,
+        "props": props,
     }
 
 
@@ -150,6 +172,20 @@ def pose_basis(q, m, rest):
     armature space) from the clip's local rotation q in the frame M maps."""
     d = _mul(_mul(m, quat_to_matrix(q)), _t(m))
     return matrix_to_quat(_mul(_mul(_t(rest), d), rest))
+
+
+def prop_pose(p, q, m, s):
+    """Location and rotation_quaternion for a prop bone with rest = identity
+    (head at the armature origin, no parent): the prop's origin p (clip
+    frame, clip unit) and world rotation q land at s*M*p with rotation
+    M R(q) M^T, so a point x in the prop's own axes lands at s*M*(p + R(q) x)."""
+    return tuple(s * c for c in _apply(m, p)), pose_basis(q, m, ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)))
+
+
+def prop_point(prop, frame, x):
+    """A point x in the prop's own axes (clip unit), in the clip's frame at a frame."""
+    r = _qrot(prop["rotation"][frame], x)
+    return tuple(prop["position"][frame][i] + r[i] for i in range(3))
 
 
 def hips_location(root, hips_rest, m, s, rest):

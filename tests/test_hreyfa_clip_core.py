@@ -167,3 +167,51 @@ def test_forward_positions_turns_the_child_about_its_parent():
     d["rotations"] = [[[h, h, 0.0, 0.0]]]
     pos = hc.forward_positions(JOINTS, hc.parse_clip(d), 0)
     assert pos["Spine"] == pytest.approx((0.0, 903.0, 157.0), abs=1e-9)
+
+
+# --- props (Hreyfa 7098436): hand-held objects as top-level bones -------------
+
+def _with_props(frames=2):
+    d = _clip(frames)
+    d["props"] = [{"name": "Prop_Musket", "frames": [[[100.0, 900.0, 250.0], [1.0, 0.0, 0.0, 0.0]] for _ in range(frames)]}]
+    return d
+
+
+def test_parse_reads_props_and_defaults_to_none():
+    assert hc.parse_clip(_clip())["props"] == []
+    c = hc.parse_clip(_with_props())
+    assert c["props"][0]["name"] == "Prop_Musket" and c["props"][0]["position"][1] == (100.0, 900.0, 250.0)
+
+
+@pytest.mark.parametrize("mutate, phrase", [
+    (lambda d: d.update(props={}), "must be a list"),
+    (lambda d: d["props"][0].update(name="Hips"), "bone's or another prop's"),
+    (lambda d: d["props"].append(copy.deepcopy(d["props"][0])), "bone's or another prop's"),
+    (lambda d: d["props"][0]["frames"].pop(), "frames, the clip"),
+    (lambda d: d["props"][0]["frames"][0].pop(), r"\[\[x, y, z\]"),
+    (lambda d: d["props"][0]["frames"][0].__setitem__(1, [1.0, 0.2, 0.0, 0.0]), "unit quaternion"),
+])
+def test_parse_refuses_props(mutate, phrase):
+    d = _with_props()
+    mutate(d)
+    with pytest.raises(hc.ClipError, match=phrase):
+        hc.parse_clip(d)
+
+
+def test_prop_pose_places_the_props_own_points():
+    """Blender's pose of a parentless bone with identity rest is its basis:
+    world = (R_basis, location). A point x in the prop's axes, put in the
+    bone's frame as s*M*x, must land at s*M*(clip's prop_point)."""
+    rng = random.Random(5)
+    s = 0.001
+    for m in (mic.axis_matrix("+Y", "+Z", "+X"), mic.axis_matrix("+Z", "-Y", "-X")):
+        for _ in range(20):
+            q = _rand_quat(rng)
+            p = (rng.uniform(-500, 500), rng.uniform(0, 1800), rng.uniform(-500, 500))
+            prop = {"position": [p], "rotation": [q]}
+            loc, basis = hc.prop_pose(p, q, m, s)
+            for x in ((0.0, 0.0, 0.0), (0.0, 0.0, 1000.0), (37.0, -12.0, 400.0)):
+                bx = tuple(s * c for c in hc._apply(m, x))
+                got = tuple(loc[i] + hc._apply(hc.quat_to_matrix(basis), bx)[i] for i in range(3))
+                want = tuple(s * c for c in hc._apply(m, hc.prop_point(prop, 0, x)))
+                assert max(abs(a - b) for a, b in zip(got, want)) < 1e-12
