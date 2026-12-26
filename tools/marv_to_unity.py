@@ -32,7 +32,7 @@ Options:
                          arms on the viewmodel and hides the head (GHT lab 0064)
 
 Exit code 0 = validator passed and the FBX re-imports with every deform
-bone; 1 = it did not; 2 = import failed. The report says which.
+bone and one normal per vertex (smooth); 1 = it did not; 2 = import failed. The report says which.
 """
 from __future__ import annotations
 
@@ -368,6 +368,15 @@ def _run(args, report):
         for o in exported:
             o.select_set(True)
         arm.select_set(True)
+    # One normal per vertex: a mesh built with from_pydata is flat-shaded, and
+    # Unity then splits every corner (166 850 vertices against 51 615 for the MH
+    # body, IronCore lab 0934). Smooth, with no custom split normals.
+    for o in exported:
+        bpy.context.view_layer.objects.active = o
+        if o.data.has_custom_normals:
+            bpy.ops.mesh.customdata_custom_splitnormals_clear()
+        o.data.polygons.foreach_set("use_smooth", [True] * len(o.data.polygons))
+        o.data.update()
     bpy.context.view_layer.objects.active = exported[0]
     if not step("export_unity_fbx", lambda: bpy.ops.pipe_sculpt.export_unity_fbx(filepath=args.fbx)):
         return 1
@@ -383,7 +392,12 @@ def _run(args, report):
             fbx_bones |= {b.name for b in ob.data.bones}
         elif ob.type == 'MESH':
             fbx_groups |= {g.name for g in ob.vertex_groups}
-            fbx_meshes[ob.name] = {"verts": len(ob.data.vertices), "faces": len(ob.data.polygons)}
+            per = {}
+            for i, loop in enumerate(ob.data.loops):
+                per.setdefault(loop.vertex_index, set()).add(
+                    tuple(round(c, 4) for c in ob.data.corner_normals[i].vector))
+            fbx_meshes[ob.name] = {"verts": len(ob.data.vertices), "faces": len(ob.data.polygons),
+                                   "vertex_normals": sum(len(n) for n in per.values())}
             sk = ob.data.shape_keys
             if sk is not None:
                 # per key: how many vertices it moves off its reference by more than 1e-4
@@ -400,7 +414,9 @@ def _run(args, report):
         "vertex_groups": len(fbx_groups),
         "meshes": fbx_meshes,
     })
-    ok = result.is_passing and not report["fbx"]["missing_deform_bones"]
+    # Smooth: each vertex has one normal in the file (rounded to 1e-4).
+    report["fbx"]["normals_smooth"] = all(m["vertex_normals"] == m["verts"] for m in fbx_meshes.values())
+    ok = result.is_passing and not report["fbx"]["missing_deform_bones"] and report["fbx"]["normals_smooth"]
     return 0 if ok else 1
 
 
