@@ -2,6 +2,13 @@
 
     BPY_PYTHON tools/body_variant.py REF.fbx OUT.fbx --fit FIT.obj --base BASE.obj --variant VAR.obj
         [--joints JOINTS.json --quantities Q.json] [--neck-fade-mm 60] [--report R.json]
+    BPY_PYTHON tools/body_variant.py REF.fbx OUT.fbx --head-base HEAD.obj --head-variant FACE.obj
+
+The second form (a face, tools/face_identity.py) moves only the Head mesh: each Head vertex is
+matched to its nearest HEAD.obj vertex (the ict_head output REF.fbx was exported with) and moved
+by FACE.obj - HEAD.obj there, times smoothstep(distance to the Body mesh / --head-fade-mm)
+(30 mm, assumed): the sewn neck ring, which marv_to_unity moved off HEAD.obj's opening, stays
+on the body (without it the seam opened 2-12 mm). Arms and Body are not touched. Both forms can be given together.
 
 Why not run the chain again with other MakeHuman macros: the chain does not keep the vertex
 order between body shapes (Blender's subdivision returns the faces in another order and
@@ -50,9 +57,12 @@ def _args():
     p = argparse.ArgumentParser(prog="body_variant")
     p.add_argument("ref")
     p.add_argument("out")
-    p.add_argument("--fit", required=True)
-    p.add_argument("--base", required=True)
-    p.add_argument("--variant", required=True)
+    p.add_argument("--fit", default="")
+    p.add_argument("--base", default="")
+    p.add_argument("--variant", default="")
+    p.add_argument("--head-base", default="")
+    p.add_argument("--head-variant", default="")
+    p.add_argument("--head-fade-mm", type=float, default=30.0)
     p.add_argument("--joints", default="")
     p.add_argument("--quantities", default="")
     p.add_argument("--neck-fade-mm", type=float, default=60.0)
@@ -105,9 +115,20 @@ def main():
         return 2
     rep = {"args": vars(a)}
     try:
-        fit, base, var = read_obj_verts(a.fit), read_obj_verts(a.base), read_obj_verts(a.variant)
-        if not (len(fit) == len(base) == len(var)):
-            raise CannotRun(f"vertex counts differ: fit {len(fit)}, base {len(base)}, variant {len(var)}")
+        body = bool(a.fit or a.base or a.variant)
+        head = bool(a.head_base or a.head_variant)
+        if not body and not head:
+            raise CannotRun("nothing to do: give --fit/--base/--variant and/or --head-base/--head-variant")
+        if body:
+            fit, base, var = read_obj_verts(a.fit), read_obj_verts(a.base), read_obj_verts(a.variant)
+            if not (len(fit) == len(base) == len(var)):
+                raise CannotRun(f"vertex counts differ: fit {len(fit)}, base {len(base)}, variant {len(var)}")
+        else:
+            fit = base = var = [(0.0, 0.0, 0.0)]
+        if head:
+            hb, hv = read_obj_verts(a.head_base), read_obj_verts(a.head_variant)
+            if len(hb) != len(hv):
+                raise CannotRun(f"head vertex counts differ: {len(hb)}, {len(hv)}")
         bpy.ops.wm.read_factory_settings(use_empty=True)
         if _ADDON_PARENT not in sys.path:
             sys.path.insert(0, _ADDON_PARENT)
@@ -137,6 +158,16 @@ def main():
         for i, p in enumerate(H):
             kh.insert(p, i)
         kh.balance()
+        if head:
+            Bv = [to_obj(tuple(meshes["Body"].matrix_world @ v.co)) for v in meshes["Body"].data.vertices]
+            kbody = KDTree(len(Bv))
+            for i, p in enumerate(Bv):
+                kbody.insert(p, i)
+            kbody.balance()
+            khb = KDTree(len(hb))
+            for i, p in enumerate(hb):
+                khb.insert(p, i)
+            khb.balance()
         rep["meshes"] = {}
         for tag in ("Arms", "Body", "Head"):
             o = meshes[tag]
@@ -145,6 +176,16 @@ def main():
             moves, exact = [], 0
             for v in me.vertices:
                 if tag == "Head":
+                    if not head:
+                        moves.append(Vector((0.0, 0.0, 0.0)))
+                        continue
+                    p = to_obj(tuple(o.matrix_world @ v.co))
+                    _, i, dist = khb.find(p)
+                    exact += dist < 0.01
+                    w = smoothstep(kbody.find(p)[2] / a.head_fade_mm) if a.head_fade_mm > 0 else 1.0
+                    moves.append(inv @ Vector(to_world([(hv[i][k] - hb[i][k]) * w for k in range(3)])))
+                    continue
+                if not body:
                     moves.append(Vector((0.0, 0.0, 0.0)))
                     continue
                 p = to_obj(tuple(o.matrix_world @ v.co))
@@ -161,7 +202,7 @@ def main():
                 me.vertices[j].co = me.vertices[j].co + mv
             me.update()
             mm = sorted((o.matrix_world.to_3x3() @ mv).length * 1000.0 for mv in moves)
-            rep["meshes"][tag] = {"vertices": len(me.vertices), "matched_exactly": exact if tag != "Head" else None,
+            rep["meshes"][tag] = {"vertices": len(me.vertices), "matched_exactly": exact if (tag != "Head" or head) else None,
                                   "moved_mm": {"max": round(mm[-1], 2), "median": round(mm[len(mm) // 2], 2)},
                                   "shape_keys_moved": len(blocks)}
         for o in meshes.values():

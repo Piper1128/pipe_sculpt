@@ -616,6 +616,20 @@ lives in `anim_core.py` / `picker_core.py` / `clip_core.py` / `layer_core.py` /
   move 23.9 / 16.4 mm; `same_order` holds for both. Seen red: the reference with
   the Body's vertices reversed by Blender's `sort_elements` (exit 1). Weight 1.0
   cannot run: `mh_body` finds no crotch point.
+- **Face shapes from ICT-FaceKit's identity modes** (`tools/face_identity.py`, then
+  `tools/body_variant.py --head-base --head-variant`) — ICT's model is its neutral plus a
+  weighted sum of 100 PCA identity modes, weights from the normal distribution (ICT's own
+  `randomize_identity`). `face_identity` draws them with a fixed seed, carries each through
+  `face_ict_core.build` as `ict_head` carries an expression, fades the move to 0 at the neck
+  opening (8 rings) and writes one head OBJ per face; it first requires `build()` to give the
+  head back (8.6e-7 mm; with another head, exit 2). `body_variant` moves only the FBX's Head
+  mesh, faded to 0 within 30 mm of the Body mesh (without the fade the neck seam opened
+  2.2–11.6 mm, measured on 8 faces; with it 0.0 mm). The 52 ARKit shapes are kept as they
+  are, and on a new face they do not always work: of 40 faces drawn (seed 1805, sigma 1),
+  8 kept the reference head's behaviour (rest 0 crossings, each eye ≤ 10 % visible at blink,
+  jawOpen 0 turned / 0 crossing, mouthClose ≤ 34 turned / ≤ 65 crossing; criteria written
+  before faces 13–40 were drawn). Of the 40, 18 cross at rest, 15 leave an eye more than
+  10 % open at blink and 23 fail on jawOpen (a face can fail on several).
 - **Validate Unity** — checks the mesh + rig against Unity Humanoid
   requirements (bone names/hierarchy, scale, applied transforms, skin weights,
   UVs) and reports everything to fix *before* you export.
