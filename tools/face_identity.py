@@ -1,7 +1,7 @@
 """Face shapes for Marv's ICT head from ICT-FaceKit's identity modes, carried through the same fit.
 
     python3 tools/face_identity.py FACE.json HEAD.obj OUT_DIR --ict DIR [--count 8] [--seed 1805]
-        [--modes 100] [--sigma 1.0] [--fade-rings 8]
+        [--modes 100] [--sigma 1.0] [--fade-rings 8] [--crown-y MM --crown-band MM] [--only face_NN,...]
 
 HEAD.obj is ict_head.py's output for FACE.json with --neck --neck-cut-only (the head the body
 FBX was exported with). ICT-FaceKit's model is the neutral plus a weighted sum of its 100 PCA
@@ -11,6 +11,10 @@ Each sampled identity is carried through face_ict_core.build exactly as ict_head
 expression (H098), so the result is aligned vertex for vertex with HEAD.obj; the move is faded
 to 0 at the neck opening over --fade-rings rings (face_ict_core.fade_at_opening; assumed), so
 the ring sewn to the body stays.
+
+--crown-y: the move is also faded to 0 going up, from crown_y - crown_band (full) to crown_y
+(none, and nothing above), by the head's own height (y, mm): the skull over the brow stays the
+reference's, so hats built to it still fit (Spant lab 1347: the rundhat's foot at y 1611 mm).
 
 Writes per identity: OUT_DIR/face_NN.obj (HEAD.obj's tags and faces, moved vertices) and
 OUT_DIR/faces.json (seed, sigma, weights, largest move per face). First it checks that build()
@@ -57,6 +61,9 @@ def main():
     ap.add_argument("--modes", type=int, default=100)
     ap.add_argument("--sigma", type=float, default=1.0)
     ap.add_argument("--fade-rings", type=int, default=8)
+    ap.add_argument("--crown-y", type=float, default=None)
+    ap.add_argument("--crown-band", type=float, default=20.0)
+    ap.add_argument("--only", default="")
     a = ap.parse_args()
     try:
         face = json.load(open(a.face, encoding="utf-8"))
@@ -91,9 +98,18 @@ def main():
               for nm, c in carried.items()}
     if a.fade_rings > 0:
         deltas = face_ict_core.fade_at_opening(len(verts), faces, rep["neck_opening"], deltas, rings=a.fade_rings)
+    if a.crown_y is not None:
+        def crown(y):
+            t = min(max((y - (a.crown_y - a.crown_band)) / a.crown_band, 0.0), 1.0)
+            return 1.0 - t * t * (3 - 2 * t)
+        deltas = {nm: {i: tuple(x * crown(verts[i][1]) for x in v) for i, v in d.items()} for nm, d in deltas.items()}
+    if a.only:
+        keep = set(a.only.split(","))
+        deltas = {nm: d for nm, d in deltas.items() if nm in keep}
     os.makedirs(a.out, exist_ok=True)
     summary = {"face": os.path.abspath(a.face), "head": os.path.abspath(a.head), "seed": a.seed,
                "sigma": a.sigma, "modes": a.modes, "fade_rings": a.fade_rings,
+               "crown_y": a.crown_y, "crown_band": a.crown_band,
                "known_case_worst_mm": worst, "faces": {}}
     for nm, d in deltas.items():
         X = [list(p) for p in verts]

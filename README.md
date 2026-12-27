@@ -636,6 +636,12 @@ lives in `anim_core.py` / `picker_core.py` / `clip_core.py` / `layer_core.py` /
   jawOpen 0 turned / 0 crossing, mouthClose ≤ 34 turned / ≤ 65 crossing; criteria written
   before faces 13–40 were drawn). Of the 40, 18 cross at rest, 15 leave an eye more than
   10 % open at blink and 23 fail on jawOpen (a face can fail on several).
+  `--crown-y MM --crown-band MM` fades the identity move out above the brow (full below
+  crown-y − band, 0 from crown-y, smoothstep) so the skull stays the base head's; with
+  `--crown-y 1611 --crown-band 20` (Spant's hat foot, 161.1 cm) Head vertices above 1611 mm
+  moved 0.0002 mm in 8 FBXs, against 6.5–15.4 mm without (Spant lab 1347). The fade changes
+  the face: 3 of 8 faces that passed the expression criteria before it failed after it.
+  `--only face_NN,...` writes only those faces from the same draw.
 - **Validate Unity** — checks the mesh + rig against Unity Humanoid
   requirements (bone names/hierarchy, scale, applied transforms, skin weights,
   UVs) and reports everything to fix *before* you export.
