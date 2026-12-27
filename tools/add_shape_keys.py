@@ -14,6 +14,12 @@ file the rig was straightened to.
 
 Checks on OUT imported again: every key present with value 0; per mesh and key, the key's points
 equal SRC's rest within 1e-5 m; the basis equals RIG's within 1e-5 m; the other keys unchanged.
+Before export the meshes' object rotation and scale are applied (their world positions kept), so
+OUT's mesh nodes carry scale 1. Without it every pass through Blender multiplied the node scale by
+0.01: 1e-4 in Hreyfa's first rig, 1e-12 after four passes, and 1e-14 moved Head points 0.8 mm
+(measured 2026-12-27; IronCore's body mask searches node scales 1e-6..1e2 only). OUT's
+'Lcl Scaling' per mesh node is read back from the file into the report ("fbx_node_scale") and
+must be 1 within 1e-5. --no-bake-scale skips the apply: the sabotage, which must fail.
 Exit 0 = written and all hold; 1 = a check failed or a SRC's order differs; 2 = could not run.
 """
 from __future__ import annotations
@@ -40,6 +46,7 @@ def _args():
     p.add_argument("out")
     p.add_argument("--key", action="append", required=True, metavar="NAME=SRC.fbx")
     p.add_argument("--report", default="")
+    p.add_argument("--no-bake-scale", action="store_true", help="sabotage: keep the object scale")
     return p.parse_args(argv)
 
 
@@ -59,6 +66,23 @@ def _snapshot(meshes):
                     "faces": [tuple(p.vertices) for p in me.polygons],
                     "keys": {k.name: [tuple(o.matrix_world @ d.co) for d in k.data]
                              for k in (me.shape_keys.key_blocks if me.shape_keys else [])}}
+    return out
+
+
+def _node_scales(path):
+    # 'Lcl Scaling' of every mesh model node in the written FBX, by tag
+    from io_scene_fbx import parse_fbx
+    root, _ver = parse_fbx.parse(path)
+    objs = next(e for e in root.elems if e.id == b'Objects')
+    out = {}
+    for m in (e for e in objs.elems if e.id == b'Model' and e.props[2] == b'Mesh'):
+        name = m.props[1].split(b'\x00')[0].decode()
+        sc = [1.0, 1.0, 1.0]
+        for pr in (e for e in m.elems if e.id == b'Properties70'):
+            for q in pr.elems:
+                if q.props[0] == b'Lcl Scaling':
+                    sc = [float(x) for x in q.props[-3:]]
+        out[name.rsplit("_", 1)[-1]] = sc
     return out
 
 
@@ -112,6 +136,12 @@ def main():
                 rep["keys"].setdefault(name, {})[tag] = {
                     "moved_max_mm": round(_worst(S[tag]["co"], before[tag]["co"]) * 1000.0, 3)}
         arm = next((o for o in bpy.data.objects if o.type == 'ARMATURE'), None)
+        if not a.no_bake_scale:
+            bpy.ops.object.select_all(action='DESELECT')
+            for o in meshes.values():
+                o.select_set(True)
+            bpy.context.view_layer.objects.active = next(iter(meshes.values()))
+            bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
         bpy.ops.object.select_all(action='DESELECT')
         for o in list(meshes.values()) + ([arm] if arm else []):
             o.select_set(True)
@@ -122,6 +152,7 @@ def main():
         after_meshes = _import(bpy, a.out)
         values = {tag: {k.name: k.value for k in o.data.shape_keys.key_blocks} for tag, o in after_meshes.items()}
         after = _snapshot(after_meshes)
+        node_scale = _node_scales(a.out)
     except CannotRun as e:
         print(f"add_shape_keys -- could not run: {e}")
         return 2
@@ -138,6 +169,9 @@ def main():
             c[name + "_mm"] = None if got is None else round(_worst(got, S[tag]["co"]) * 1000.0, 5)
             c[name + "_value"] = values[tag].get(name)
             good = good and got is not None and c[name + "_mm"] <= TOL_M * 1000.0 and values[tag].get(name) == 0.0
+        ns = node_scale.get(tag)
+        c["fbx_node_scale"] = ns
+        good = good and ns is not None and all(abs(x - 1.0) <= 1e-5 for x in ns)
         c["holds"] = good
         ok = ok and good
         rep["checks"][tag] = c

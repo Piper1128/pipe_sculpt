@@ -622,6 +622,11 @@ lives in `anim_core.py` / `picker_core.py` / `clip_core.py` / `layer_core.py` /
   rig with `tynd`/`kraftig` from `body_variant` straightened by `straighten_rest`
   (2026-12-27): keys within 0.0007 mm of the source on re-import, basis and the 52
   expressions unchanged within 0.001 mm; a source with the Body reversed is refused.
+  Before export it applies the meshes' rotation and scale and reads each mesh node's
+  `Lcl Scaling` back from the written file (`fbx_node_scale`, must be 1): without that, every
+  pass through Blender multiplied the node scale by 0.01 (1e-4 → 1e-12 over four passes of
+  Hreyfa's rig; at 1e-14 Head points moved 0.8 mm). `--no-bake-scale` is the sabotage (exit 1).
+  `tools/smooth_normals.py` round-trips the same way and is not changed.
 - **Face shapes from ICT-FaceKit's identity modes** (`tools/face_identity.py`, then
   `tools/body_variant.py --head-base --head-variant`) — ICT's model is its neutral plus a
   weighted sum of 100 PCA identity modes, weights from the normal distribution (ICT's own
