@@ -616,6 +616,12 @@ lives in `anim_core.py` / `picker_core.py` / `clip_core.py` / `layer_core.py` /
   move 23.9 / 16.4 mm; `same_order` holds for both. Seen red: the reference with
   the Body's vertices reversed by Blender's `sort_elements` (exit 1). Weight 1.0
   cannot run: `mh_body` finds no crotch point.
+- **Variants as shape keys on a rig** (`tools/add_shape_keys.py RIG.fbx OUT.fbx --key
+  NAME=SRC.fbx ...`) — adds one shape key per SRC (value 0) holding its rest positions; a SRC
+  whose polygon vertex indices differ from the rig's is refused (exit 1). Used for Hreyfa's
+  rig with `tynd`/`kraftig` from `body_variant` straightened by `straighten_rest`
+  (2026-12-27): keys within 0.0007 mm of the source on re-import, basis and the 52
+  expressions unchanged within 0.001 mm; a source with the Body reversed is refused.
 - **Face shapes from ICT-FaceKit's identity modes** (`tools/face_identity.py`, then
   `tools/body_variant.py --head-base --head-variant`) — ICT's model is its neutral plus a
   weighted sum of 100 PCA identity modes, weights from the normal distribution (ICT's own
