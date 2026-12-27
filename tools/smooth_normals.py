@@ -17,7 +17,12 @@ Checks, on the exported file imported again:
   keys     the shape keys' names and points unchanged (<= 1e-5 m),
   bones    every bone's rest head and tail unchanged (<= 1e-5 m).
 
+  scale    every mesh node's 'Lcl Scaling' in the written file is 1 (tools/fbx_scale.py:
+           the meshes' rotation and scale are applied before export; without it each pass
+           multiplied the node scale by 0.01).
+
 --sabotage keep: exports without smoothing; 'normals' must fail.
+--sabotage scale: exports without applying the scale; 'scale' must fail.
 
 Exit 0 = all hold; 1 = one failed; 2 = could not run.
 """
@@ -32,6 +37,8 @@ import sys
 _ADDON_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _ADDON_PARENT = os.path.dirname(_ADDON_ROOT)
 _ADDON_NAME = os.path.basename(_ADDON_ROOT)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import fbx_scale  # noqa: E402
 
 
 def _args():
@@ -41,7 +48,7 @@ def _args():
     p.add_argument("out_rig")
     p.add_argument("--tol-deg", type=float, default=0.01)
     p.add_argument("--report", default="")
-    p.add_argument("--sabotage", choices=("keep",), default="")
+    p.add_argument("--sabotage", choices=("keep", "scale"), default="")
     return p.parse_args(argv)
 
 
@@ -107,13 +114,15 @@ def _run(args, report):
     arm, meshes = _load(bpy, args.rig)
     report["before"] = {o.name: _normals(o) for o in meshes}
     before = _state(arm, meshes)
-    if not args.sabotage:
+    if args.sabotage != "keep":
         for o in meshes:
             bpy.context.view_layer.objects.active = o
             if o.data.has_custom_normals:
                 bpy.ops.mesh.customdata_custom_splitnormals_clear()
             o.data.polygons.foreach_set("use_smooth", [True] * len(o.data.polygons))
             o.data.update()
+    if args.sabotage != "scale":
+        fbx_scale.bake(bpy, meshes)
     bpy.ops.object.select_all(action='DESELECT')
     for o in meshes + [arm]:
         o.select_set(True)
@@ -122,6 +131,7 @@ def _run(args, report):
     if result != {'FINISHED'}:
         raise CannotRun(f"export_unity_fbx returned {sorted(result)}")
     report["out_rig_bytes"] = os.path.getsize(args.out_rig)
+    report["fbx_node_scale"] = fbx_scale.node_scales(args.out_rig)
 
     arm2, meshes2 = _load(bpy, args.out_rig)
     report["after"] = {o.name: _normals(o) for o in meshes2}
@@ -153,7 +163,8 @@ def _run(args, report):
     # 1e-5 m: an export and re-import alone, without smoothing (--sabotage keep),
     # moves shape key points 1.3e-6 m (float32 through the unit scale).
     report["checks"] = {"normals": worst_n <= args.tol_deg, "order": order <= 1e-5, "weights": weights <= 1e-6,
-                        "keys": keys_same and keys <= 1e-5, "bones": bones <= 1e-5}
+                        "keys": keys_same and keys <= 1e-5, "bones": bones <= 1e-5,
+                        "scale": bool(report["fbx_node_scale"]) and all(fbx_scale.is_one(v) for v in report["fbx_node_scale"].values())}
     return 0 if all(report["checks"].values()) else 1
 
 

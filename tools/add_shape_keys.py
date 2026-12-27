@@ -33,6 +33,8 @@ _ADDON_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _ADDON_PARENT = os.path.dirname(_ADDON_ROOT)
 _ADDON_NAME = os.path.basename(_ADDON_ROOT)
 TOL_M = 1e-5
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import fbx_scale  # noqa: E402
 
 
 class CannotRun(RuntimeError):
@@ -66,23 +68,6 @@ def _snapshot(meshes):
                     "faces": [tuple(p.vertices) for p in me.polygons],
                     "keys": {k.name: [tuple(o.matrix_world @ d.co) for d in k.data]
                              for k in (me.shape_keys.key_blocks if me.shape_keys else [])}}
-    return out
-
-
-def _node_scales(path):
-    # 'Lcl Scaling' of every mesh model node in the written FBX, by tag
-    from io_scene_fbx import parse_fbx
-    root, _ver = parse_fbx.parse(path)
-    objs = next(e for e in root.elems if e.id == b'Objects')
-    out = {}
-    for m in (e for e in objs.elems if e.id == b'Model' and e.props[2] == b'Mesh'):
-        name = m.props[1].split(b'\x00')[0].decode()
-        sc = [1.0, 1.0, 1.0]
-        for pr in (e for e in m.elems if e.id == b'Properties70'):
-            for q in pr.elems:
-                if q.props[0] == b'Lcl Scaling':
-                    sc = [float(x) for x in q.props[-3:]]
-        out[name.rsplit("_", 1)[-1]] = sc
     return out
 
 
@@ -137,11 +122,7 @@ def main():
                     "moved_max_mm": round(_worst(S[tag]["co"], before[tag]["co"]) * 1000.0, 3)}
         arm = next((o for o in bpy.data.objects if o.type == 'ARMATURE'), None)
         if not a.no_bake_scale:
-            bpy.ops.object.select_all(action='DESELECT')
-            for o in meshes.values():
-                o.select_set(True)
-            bpy.context.view_layer.objects.active = next(iter(meshes.values()))
-            bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
+            fbx_scale.bake(bpy, list(meshes.values()))
         bpy.ops.object.select_all(action='DESELECT')
         for o in list(meshes.values()) + ([arm] if arm else []):
             o.select_set(True)
@@ -152,7 +133,7 @@ def main():
         after_meshes = _import(bpy, a.out)
         values = {tag: {k.name: k.value for k in o.data.shape_keys.key_blocks} for tag, o in after_meshes.items()}
         after = _snapshot(after_meshes)
-        node_scale = _node_scales(a.out)
+        node_scale = fbx_scale.node_scales(a.out)
     except CannotRun as e:
         print(f"add_shape_keys -- could not run: {e}")
         return 2
@@ -171,7 +152,7 @@ def main():
             good = good and got is not None and c[name + "_mm"] <= TOL_M * 1000.0 and values[tag].get(name) == 0.0
         ns = node_scale.get(tag)
         c["fbx_node_scale"] = ns
-        good = good and ns is not None and all(abs(x - 1.0) <= 1e-5 for x in ns)
+        good = good and fbx_scale.is_one(ns)
         c["holds"] = good
         ok = ok and good
         rep["checks"][tag] = c

@@ -626,7 +626,9 @@ lives in `anim_core.py` / `picker_core.py` / `clip_core.py` / `layer_core.py` /
   `Lcl Scaling` back from the written file (`fbx_node_scale`, must be 1): without that, every
   pass through Blender multiplied the node scale by 0.01 (1e-4 → 1e-12 over four passes of
   Hreyfa's rig; at 1e-14 Head points moved 0.8 mm). `--no-bake-scale` is the sabotage (exit 1).
-  `tools/smooth_normals.py` round-trips the same way and is not changed.
+  `tools/smooth_normals.py` does the same (check `scale`, `--sabotage scale` exit 1); both use
+  `tools/fbx_scale.py`. At node scale 1e-12 Blender also lost the smooth normals: worst corner
+  127° in Body and 96° in Head on re-import, 0° at scale 1.
 - **Face shapes from ICT-FaceKit's identity modes** (`tools/face_identity.py`, then
   `tools/body_variant.py --head-base --head-variant`) — ICT's model is its neutral plus a
   weighted sum of 100 PCA identity modes, weights from the normal distribution (ICT's own
