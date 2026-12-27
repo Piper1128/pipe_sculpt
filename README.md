@@ -629,6 +629,10 @@ lives in `anim_core.py` / `picker_core.py` / `clip_core.py` / `layer_core.py` /
   `tools/smooth_normals.py` does the same (check `scale`, `--sabotage scale` exit 1); both use
   `tools/fbx_scale.py`. At node scale 1e-12 Blender also lost the smooth normals: worst corner
   127° in Body and 96° in Head on re-import, 0° at scale 1.
+  `add_shape_keys` therefore also compares every corner normal of OUT with RIG's (world
+  frame, ≤ 1°; Hreyfa's rigs at scale 1 differ by at most 0.55°, in the Head). `--judge OUT`
+  runs the checks that need no source on an existing file: the c4db872 rig (sha e077e036)
+  against 3498e86 fails, 27 % of the Arms' corners off by up to 90°.
 - **Face shapes from ICT-FaceKit's identity modes** (`tools/face_identity.py`, then
   `tools/body_variant.py --head-base --head-variant`) — ICT's model is its neutral plus a
   weighted sum of 100 PCA identity modes, weights from the normal distribution (ICT's own

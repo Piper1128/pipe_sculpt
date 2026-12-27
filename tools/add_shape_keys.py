@@ -20,6 +20,11 @@ OUT's mesh nodes carry scale 1. Without it every pass through Blender multiplied
 (measured 2026-12-27; IronCore's body mask searches node scales 1e-6..1e2 only). OUT's
 'Lcl Scaling' per mesh node is read back from the file into the report ("fbx_node_scale") and
 must be 1 within 1e-5. --no-bake-scale skips the apply: the sabotage, which must fail.
+Normals: every corner normal of OUT (world frame) lies within 1 degree of RIG's. At node scale
+1e-12 Blender lost the smooth normals (worst corner 127 degrees in Body) while every position
+held, and nothing here looked at normals. --judge OUT runs only the checks that need no SRC
+(basis, old keys, node scale, normals) on an existing OUT against RIG: the known case is
+Hreyfa c4db872's rig (sha e077e036) against 3498e86, which must fail on normals.
 Exit 0 = written and all hold; 1 = a check failed or a SRC's order differs; 2 = could not run.
 """
 from __future__ import annotations
@@ -46,7 +51,8 @@ def _args():
     p = argparse.ArgumentParser(prog="add_shape_keys")
     p.add_argument("rig")
     p.add_argument("out")
-    p.add_argument("--key", action="append", required=True, metavar="NAME=SRC.fbx")
+    p.add_argument("--key", action="append", default=[], metavar="NAME=SRC.fbx")
+    p.add_argument("--judge", default="", metavar="OUT.fbx", help="judge an existing OUT against RIG; no keys")
     p.add_argument("--report", default="")
     p.add_argument("--no-bake-scale", action="store_true", help="sabotage: keep the object scale")
     return p.parse_args(argv)
@@ -64,11 +70,21 @@ def _snapshot(meshes):
     out = {}
     for tag, o in meshes.items():
         me = o.data
+        # normals into the world frame by the rotation alone: inverting a 3x3 with scale 1e-12
+        # underflows float32 (determinant 1e-36), and the scale is uniform within 1e-7
+        n3 = o.matrix_world.to_quaternion().to_matrix()
         out[tag] = {"co": [tuple(o.matrix_world @ v.co) for v in me.vertices],
                     "faces": [tuple(p.vertices) for p in me.polygons],
                     "keys": {k.name: [tuple(o.matrix_world @ d.co) for d in k.data]
-                             for k in (me.shape_keys.key_blocks if me.shape_keys else [])}}
+                             for k in (me.shape_keys.key_blocks if me.shape_keys else [])},
+                    "normals": [tuple((n3 @ c.vector).normalized()) for c in me.corner_normals]}
     return out
+
+
+def _worst_deg(a, b):
+    import math
+    return max(math.degrees(math.acos(max(-1.0, min(1.0, sum(x * y for x, y in zip(p, q))))))
+               for p, q in zip(a, b))
 
 
 def _worst(a, b):
@@ -84,6 +100,9 @@ def main():
         print("add_shape_keys -- could not run: needs bpy")
         return 2
     rep = {"keys": {}, "checks": {}}
+    if not a.key and not a.judge:
+        print("add_shape_keys -- could not run: give --key NAME=SRC.fbx (or --judge OUT.fbx)")
+        return 2
     try:
         pairs = []
         for k in a.key:
@@ -120,16 +139,21 @@ def main():
                     kb.data[j].co = inv @ Vector(p)
                 rep["keys"].setdefault(name, {})[tag] = {
                     "moved_max_mm": round(_worst(S[tag]["co"], before[tag]["co"]) * 1000.0, 3)}
+        if a.judge:
+            a.out = a.judge
         arm = next((o for o in bpy.data.objects if o.type == 'ARMATURE'), None)
-        if not a.no_bake_scale:
+        if a.judge:
+            pass
+        elif not a.no_bake_scale:
             fbx_scale.bake(bpy, list(meshes.values()))
-        bpy.ops.object.select_all(action='DESELECT')
-        for o in list(meshes.values()) + ([arm] if arm else []):
-            o.select_set(True)
-        bpy.context.view_layer.objects.active = arm or next(iter(meshes.values()))
-        res = bpy.ops.pipe_sculpt.export_unity_fbx(filepath=a.out, only_selected=True)
-        if res != {'FINISHED'}:
-            raise CannotRun(f"export_unity_fbx returned {sorted(res)}")
+        if not a.judge:
+            bpy.ops.object.select_all(action='DESELECT')
+            for o in list(meshes.values()) + ([arm] if arm else []):
+                o.select_set(True)
+            bpy.context.view_layer.objects.active = arm or next(iter(meshes.values()))
+            res = bpy.ops.pipe_sculpt.export_unity_fbx(filepath=a.out, only_selected=True)
+            if res != {'FINISHED'}:
+                raise CannotRun(f"export_unity_fbx returned {sorted(res)}")
         after_meshes = _import(bpy, a.out)
         values = {tag: {k.name: k.value for k in o.data.shape_keys.key_blocks} for tag, o in after_meshes.items()}
         after = _snapshot(after_meshes)
@@ -141,6 +165,8 @@ def main():
     for tag in before:
         c = {"basis_mm": round(_worst(after[tag]["co"], before[tag]["co"]) * 1000.0, 5)}
         good = c["basis_mm"] <= TOL_M * 1000.0
+        c["normals_worst_deg"] = round(_worst_deg(after[tag]["normals"], before[tag]["normals"]), 4)
+        good = good and c["normals_worst_deg"] <= 1.0
         old = [k for k in before[tag]["keys"] if k != "Basis"]
         c["old_keys_worst_mm"] = round(max((_worst(after[tag]["keys"].get(k, [(9e9,) * 3]), before[tag]["keys"][k])
                                             for k in old), default=0.0) * 1000.0, 5)
