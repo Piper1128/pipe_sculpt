@@ -377,7 +377,7 @@ def _run(args, report):
     deform = set(report["armature"]["deform"])
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.fbx(filepath=args.fbx)
-    fbx_bones, fbx_groups, fbx_meshes, fbx_keys = set(), set(), {}, {}
+    fbx_bones, fbx_groups, fbx_meshes, fbx_keys, fbx_on = set(), set(), {}, {}, {}
     for ob in bpy.data.objects:
         if ob.type == 'ARMATURE':
             fbx_bones |= {b.name for b in ob.data.bones}
@@ -388,19 +388,24 @@ def _run(args, report):
             if sk is not None:
                 # per key: how many vertices it moves off its reference by more than 1e-4
                 moved = {}
+                # a key whose value is not 0 is on at rest (the FBX's DeformPercent)
+                on = [kb.name for kb in sk.key_blocks[1:] if kb.value != 0.0]
+                if on:
+                    fbx_on[ob.name] = on
                 for kb in sk.key_blocks[1:]:
                     ref = kb.relative_key
                     moved[kb.name] = sum(1 for a, b in zip(kb.data, ref.data) if (a.co - b.co).length > 1e-4)
                 fbx_keys[ob.name] = moved
     report["fbx"].update({
         "shape_keys": fbx_keys,
+        "shape_keys_on_at_rest": fbx_on,
         "bones": sorted(fbx_bones),
         "missing_deform_bones": sorted(deform - fbx_bones),
         "extra_bones": sorted(fbx_bones - deform),
         "vertex_groups": len(fbx_groups),
         "meshes": fbx_meshes,
     })
-    ok = result.is_passing and not report["fbx"]["missing_deform_bones"]
+    ok = result.is_passing and not report["fbx"]["missing_deform_bones"] and not fbx_on
     return 0 if ok else 1
 
 

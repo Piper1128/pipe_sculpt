@@ -926,6 +926,9 @@ def add_shapes(mesh, verts, faces, parts, face_doc, joints_doc, core, shapes_cor
     basis = mesh.shape_key_add(name="Basis", from_mix=False)
     for name in shapes_core.ARKIT_52:
         key = mesh.shape_key_add(name=name, from_mix=False)
+        # Blender 5 gives a new key the value 1.0, and the FBX writes it as the channel's
+        # DeformPercent: Unity would show every expression at 100 at rest
+        key.value = 0.0
         for k, d in sh[name].items():
             i = to_mesh[k]
             dv = core._transform(m, s, d)
